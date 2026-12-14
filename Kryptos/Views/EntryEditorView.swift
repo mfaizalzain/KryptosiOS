@@ -20,17 +20,24 @@ struct EntryEditorView: View {
     @State private var didApplyInitialQR = false
     @State private var isLoading = false
     @FocusState private var focusedFieldID: UUID?
+    @FocusState private var titleFocused: Bool
 
-    init(record: VaultEntryRecord?, ownerId: String, initialQRPayload: String? = nil) {
+    init(
+        record: VaultEntryRecord?,
+        ownerId: String,
+        initialTemplate: VaultTemplate = .idCard,
+        initialQRPayload: String? = nil
+    ) {
         self.record = record
         self.ownerId = ownerId
         self.initialQRPayload = initialQRPayload
-        
+
+        let resolvedTemplate = record?.template ?? initialTemplate
         _title = State(initialValue: record?.title ?? "")
-        _template = State(initialValue: record?.template ?? .idCard)
-        
+        _template = State(initialValue: resolvedTemplate)
+
         if record == nil {
-            _fields = State(initialValue: VaultTemplate.idCard.defaultFields.map { VaultField(name: $0, value: "") })
+            _fields = State(initialValue: resolvedTemplate.defaultFields.map { VaultField(name: $0, value: "") })
             _isLoading = State(initialValue: false)
         } else {
             _fields = State(initialValue: [])
@@ -39,136 +46,51 @@ struct EntryEditorView: View {
         _attachment = State(initialValue: nil)
     }
 
+    private var canSave: Bool {
+        !isLoading && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
+            ZStack {
                 if isLoading {
-                    Section {
-                        HStack {
-                            Spacer()
-                            VStack(spacing: 12) {
-                                ProgressView()
-                                    .tint(Theme.accent)
-                                Text("Decrypting securely…")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.textSecondary)
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 24)
+                    VStack(spacing: Theme.space3) {
+                        ProgressView()
+                            .tint(Theme.accent)
+                        Text("Decrypting securely…")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.textSecondary)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    Section {
-                        TextField("Title", text: $title)
-                            .textInputAutocapitalization(.words)
-                    } footer: {
-                        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Label("A title is required before you can save.", systemImage: "info.circle")
-                                .font(.footnote)
-                                .foregroundStyle(Theme.textTertiary)
-                        }
-                    }
-
-                    Section("Type") {
-                        Picker("Template", selection: $template) {
-                            ForEach(VaultTemplate.allCases) { item in
-                                Label(item.title, systemImage: item.symbol).tag(item)
-                            }
-                        }
-                        .pickerStyle(.navigationLink)
-                        .onChange(of: template) { _, newValue in
-                            if fields.allSatisfy({ $0.value.isEmpty }) {
-                                fields = newValue.defaultFields.map { VaultField(name: $0, value: "") }
-                            }
-                        }
-                    }
-
-                    Section {
-                        if template.supportsCameraScan {
-                            Button {
-                                activeScan = .document
-                            } label: {
-                                Label("Scan document", systemImage: "doc.viewfinder")
-                            }
-                        }
-
-                        Button {
-                            activeScan = .qr
-                        } label: {
-                            Label(template == .qrCode ? "Scan QR to import" : "Scan QR", systemImage: "qrcode.viewfinder")
-                        }
-                    } header: {
-                        Text("Fill from scan")
-                    } footer: {
-                        Text(scanFooter)
-                    }
-
-                    if template == .qrCode {
-                        Section {
-                            QRTypePicker(selected: QRPayloadBuilder.selectedType(from: fields)) { type in
-                                fields = QRPayloadBuilder.defaultFields(for: type)
-                                if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    title = type.defaultTitle
-                                }
-                            }
-                        } header: {
-                            Text("QR content type")
-                        } footer: {
-                            Text("Choose a standard format so other phones can open contacts, Wi-Fi, messages, maps, events, and payment addresses directly.")
-                        }
-                    }
-
-                    Section {
-                        ForEach($fields) { $field in
-                            FieldEditorRow(
-                                template: template,
-                                field: $field,
-                                isDefault: template.defaultFields.contains { $0.localizedCaseInsensitiveCompare(field.name) == .orderedSame },
-                                nameFieldFocus: $focusedFieldID
-                            )
-                        }
-                        .onDelete { indexSet in
-                            fields.remove(atOffsets: indexSet)
-                        }
-
-                        Button {
-                            addCustomField()
-                        } label: {
-                            Label("Add field", systemImage: "plus")
-                        }
-                    } header: {
-                        Text("Fields")
-                    } footer: {
-                        reminderHint
-                    }
-
-                    if let attachment, let image = UIImage(data: attachment) {
-                        Section("Attachment") {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFit()
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-                            Button(role: .destructive) {
-                                self.attachment = nil
-                            } label: {
-                                Label("Remove attachment", systemImage: "trash")
-                            }
-                        }
-                    }
+                    editorScrollContent
                 }
             }
-            .vaultFormChrome()
-            .navigationTitle(record == nil ? "New entry" : "Edit entry")
+            .vaultBackground(accentGlow: template.accentColor)
+            .navigationTitle(record == nil ? "New Entry" : "Edit Entry")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.background, for: .navigationBar)
+            .toolbarBackground(Theme.background.opacity(0.92), for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(isLoading || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Save") {
+                        Haptics.success()
+                        save()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(!canSave)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        titleFocused = false
+                        focusedFieldID = nil
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .fontWeight(.semibold)
                 }
             }
             .task {
@@ -180,11 +102,11 @@ struct EntryEditorView: View {
                         let decryptedFields = try await Task.detached(priority: .userInitiated) {
                             try VaultCrypto.shared.decodeFields(encryptedFields)
                         }.value
-                        
+
                         let decryptedAttachment = try await Task.detached(priority: .userInitiated) {
                             try encryptedAttachment.map { try VaultCrypto.shared.open($0) }
                         }.value
-                        
+
                         await MainActor.run {
                             self.fields = decryptedFields
                             self.attachment = decryptedAttachment
@@ -213,9 +135,18 @@ struct EntryEditorView: View {
                         activeScan = nil
                     }
                 case .qr:
-                    QRScannerView { value in
-                        applyQR(value)
-                        activeScan = nil
+                    NavigationStack {
+                        QRScannerView { value in
+                            applyQR(value)
+                            activeScan = nil
+                        }
+                        .navigationTitle("Scan QR")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Cancel") { activeScan = nil }
+                            }
+                        }
                     }
                 }
             }
@@ -235,36 +166,381 @@ struct EntryEditorView: View {
                 Text(saveError ?? "")
             }
         }
+        .presentationBackground(Theme.background)
+    }
+
+    // MARK: - Main Editor Layout
+
+    private var editorScrollContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.space5) {
+                // Live compact hero card preview
+                VaultHeroCard(
+                    template: template,
+                    title: title,
+                    fields: template == .qrCode ? QRPayloadBuilder.fieldsWithGeneratedData(fields) : fields,
+                    attachment: attachment,
+                    compact: true
+                )
+                .shadow(color: template.accentColor.opacity(0.2), radius: 18, y: 8)
+
+                // Template selector strip
+                templateSelectorSection
+
+                // Quick camera & QR autofill actions
+                scanActionsSection
+
+                // Title section
+                titleSection
+
+                // QR content format picker
+                if template == .qrCode {
+                    qrTypeSection
+                }
+
+                // Fields card
+                fieldsSection
+
+                // Scanned attachment
+                if let attachment, let image = UIImage(data: attachment) {
+                    attachmentSection(image)
+                }
+            }
+            .padding(.horizontal, Theme.space4)
+            .padding(.top, Theme.space3)
+            .padding(.bottom, Theme.space8)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    // MARK: - Sections
+
+    private var templateSelectorSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("CATEGORY")
+                .font(Theme.captionSmall)
+                .tracking(0.8)
+                .foregroundStyle(Theme.textTertiary)
+                .padding(.horizontal, 4)
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(VaultTemplate.allCases) { item in
+                            let selected = item == template
+                            Button {
+                                Haptics.selection()
+                                withAnimation(Theme.snappy) {
+                                    template = item
+                                    if fields.allSatisfy({ $0.value.isEmpty }) {
+                                        fields = item.defaultFields.map { VaultField(name: $0, value: "") }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Image(systemName: item.symbol)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(selected ? .white : item.accentColor)
+                                    Text(item.title)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(selected ? .white : Theme.textSecondary)
+                                }
+                                .padding(.horizontal, 13)
+                                .frame(height: 38)
+                                .background(
+                                    Capsule().fill(
+                                        selected ? AnyShapeStyle(item.accentColor) : AnyShapeStyle(Theme.surface)
+                                    )
+                                )
+                                .overlay(
+                                    Capsule().stroke(selected ? item.accentColor.opacity(0.6) : Theme.stroke, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(PressableButtonStyle(amount: 0.94))
+                            .id(item)
+                            .accessibilityAddTraits(selected ? [.isSelected] : [])
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .scrollIndicators(.hidden)
+                .onAppear {
+                    proxy.scrollTo(template, anchor: .center)
+                }
+            }
+        }
+    }
+
+    private var scanActionsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                if template.supportsCameraScan {
+                    Button {
+                        Haptics.light()
+                        activeScan = .document
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "doc.viewfinder")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(template.accentColor)
+                                .frame(width: 34, height: 34)
+                                .background(template.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Scan Document")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.textPrimary)
+                                Text("Auto-fill via OCR")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+                        .padding(11)
+                        .background(
+                            RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                                .fill(Theme.surfaceGradient)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                                .stroke(Theme.specularStroke, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(PressableButtonStyle(amount: 0.97))
+                }
+
+                Button {
+                    Haptics.light()
+                    activeScan = .qr
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "qrcode.viewfinder")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 34, height: 34)
+                            .background(Theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(template == .qrCode ? "Scan QR" : "Import QR")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.textPrimary)
+                            Text(template == .qrCode ? "Capture payload" : "From Kryptos")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.textTertiary)
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(11)
+                    .background(
+                        RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                            .fill(Theme.surfaceGradient)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                            .stroke(Theme.specularStroke, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(PressableButtonStyle(amount: 0.97))
+            }
+
+            Text(scanFooter)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textTertiary)
+                .padding(.horizontal, 4)
+        }
+    }
+
+    private var titleSection: some View {
+        VaultCard(padding: Theme.space4) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("TITLE")
+                        .font(Theme.captionSmall)
+                        .tracking(0.6)
+                        .foregroundStyle(template.accentColor)
+                    Spacer()
+                    if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Required")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.warning)
+                    }
+                }
+
+                VaultInputField(isFocused: titleFocused) {
+                    TextField("e.g. \(titlePlaceholder)", text: $title)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .focused($titleFocused)
+                        .textInputAutocapitalization(.words)
+                }
+            }
+        }
+    }
+
+    private var titlePlaceholder: String {
+        switch template {
+        case .passport: "Malaysian Passport"
+        case .paymentCard: "Platinum Visa"
+        case .idCard: "National ID"
+        case .driversLicense: "Driver's License"
+        case .birthCertificate: "Birth Certificate"
+        case .bankAccount: "Main Savings Account"
+        case .taxNumber: "Personal Tax ID"
+        case .apiKey: "OpenAI Production Key"
+        case .note: "Recovery Codes"
+        case .qrCode: "Home Wi-Fi"
+        }
+    }
+
+    private var qrTypeSection: some View {
+        VaultCard(padding: Theme.space4) {
+            VStack(alignment: .leading, spacing: 10) {
+                VaultSectionHeader(title: "QR Content Type", symbol: "qrcode", tint: template.accentColor)
+
+                QRTypePicker(selected: QRPayloadBuilder.selectedType(from: fields)) { type in
+                    Haptics.selection()
+                    withAnimation(Theme.snappy) {
+                        fields = QRPayloadBuilder.defaultFields(for: type)
+                        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            title = type.defaultTitle
+                        }
+                    }
+                }
+
+                Text("Standard formats let any phone camera open Wi-Fi, contacts, maps, events, or payments directly.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private var fieldsSection: some View {
+        VStack(alignment: .leading, spacing: Theme.space3) {
+            VaultSectionHeader(
+                title: "Fields",
+                symbol: "list.bullet.rectangle",
+                tint: template.accentColor,
+                trailingText: "\(fields.count)"
+            )
+
+            VaultCard(padding: Theme.space4) {
+                VStack(spacing: Theme.space4) {
+                    ForEach($fields) { $field in
+                        let isDefault = template.defaultFields.contains {
+                            $0.localizedCaseInsensitiveCompare(field.name) == .orderedSame
+                        }
+                        let fieldID = field.id
+
+                        FieldEditorRow(
+                            template: template,
+                            field: $field,
+                            isDefault: isDefault,
+                            nameFieldFocus: $focusedFieldID,
+                            onDelete: fields.count > 1 ? {
+                                Haptics.light()
+                                withAnimation(Theme.snappy) {
+                                    fields.removeAll { $0.id == fieldID }
+                                }
+                            } : nil
+                        )
+
+                        if field.id != fields.last?.id {
+                            VaultDivider()
+                        }
+                    }
+
+                    Button {
+                        Haptics.light()
+                        withAnimation(Theme.snappy) {
+                            addCustomField()
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                            Text("Add Custom Field")
+                                .font(.system(size: 14, weight: .semibold))
+                        }
+                        .foregroundStyle(Theme.accent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(Theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                                .stroke(Theme.accent.opacity(0.26), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                        )
+                    }
+                    .buttonStyle(PressableButtonStyle(amount: 0.97))
+                }
+            }
+
+            reminderHint
+                .padding(.horizontal, 4)
+        }
+    }
+
+    private func attachmentSection(_ image: UIImage) -> some View {
+        VStack(alignment: .leading, spacing: Theme.space3) {
+            VaultSectionHeader(title: "Attachment", symbol: "paperclip", tint: template.accentColor)
+
+            VaultCard(padding: Theme.space3) {
+                VStack(spacing: Theme.space3) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
+
+                    Button(role: .destructive) {
+                        Haptics.light()
+                        withAnimation(Theme.snappy) {
+                            self.attachment = nil
+                        }
+                    } label: {
+                        Label("Remove Attachment", systemImage: "trash")
+                    }
+                    .buttonStyle(DestructiveButtonStyle(height: 44))
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var reminderHint: some View {
         if let expiry = ExpiryReminderService.shared.expiryDate(forFields: fields, template: template) {
-            Label {
-                Text("We'll remind you 30, 7, and 1 day before \(expiry.formatted(date: .abbreviated, time: .omitted)).")
-            } icon: {
-                Image(systemName: "bell.badge")
+            HStack(spacing: 8) {
+                Image(systemName: "bell.badge.fill")
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.accent)
+                Text("Reminders scheduled 30, 7, and 1 day before \(expiry.formatted(date: .abbreviated, time: .omitted)).")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.textSecondary)
             }
         } else {
-            Text("Add an \"Expiry\" field with a date (e.g. 12/2028 or 2028-12-31) and Kryptos will remind you 30, 7, and 1 day before it expires.")
+            Text("Tip: Include an “Expiry” field with a date (e.g. 12/2028) to receive automatic renewal reminders.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textTertiary)
         }
     }
 
     private var scanFooter: String {
         switch template {
         case .passport:
-            "Use the camera for the photo page. OCR can prefill fields, and you can edit every value before saving."
+            "Scan the photo page to prefill passport details via on-device OCR."
         case .paymentCard:
-            "Camera scan extracts visible card text. You can edit every value before saving."
+            "Camera scan extracts visible card text locally — you can review every field."
         case .qrCode:
-            "Point the camera at any QR code to import its contents. Kryptos can regenerate the same QR from this entry."
+            "Point the camera at any QR code to store and regenerate it anytime."
         case .apiKey, .note:
-            "Scan a QR shared from another Kryptos device to import this entry."
+            "Scan a QR shared from another Kryptos device to import instantly."
         default:
-            "Camera and QR scans can prefill fields. You can edit every value before saving."
+            "Scans run 100% on-device. Review or edit any field before saving."
         }
     }
+
+    // MARK: - Persistence & Helpers
 
     private func save(skipDuplicate: VaultEntryRecord? = nil) {
         if let duplicate = findDuplicate(), duplicate.id != skipDuplicate?.id {
@@ -384,9 +660,6 @@ struct EntryEditorView: View {
         }
     }
 
-    /// Appends a custom field with a name that is unique within the entry.
-    /// Duplicated names used to collide when the entry was shared as a QR
-    /// envelope, and gave the user two identical-looking rows to edit.
     private func addCustomField() {
         let base = "Custom field"
         var candidate = base

@@ -7,8 +7,10 @@ struct EntryDetailView: View {
 
     let record: VaultEntryRecord
     @State private var showingEditor = false
+    @State private var showingAttachmentViewer = false
     @State private var confirmingDelete = false
     @State private var revealedFields = Set<UUID>()
+    @State private var copiedFieldID: UUID?
     @State private var qrPayload: QRPayload?
 
     @State private var fields: [VaultField] = []
@@ -16,12 +18,11 @@ struct EntryDetailView: View {
     @State private var isLoading = true
     @State private var decryptError: String? = nil
     @State private var toastMessage: String? = nil
+    @State private var toastSubtitle: String? = nil
     @State private var toastTask: Task<Void, Never>? = nil
 
     var body: some View {
         ZStack {
-            Theme.backgroundGradient.ignoresSafeArea()
-
             if isLoading {
                 loadingState
             } else if let decryptError {
@@ -36,31 +37,57 @@ struct EntryDetailView: View {
 
             toastOverlay
         }
-        .navigationTitle(record.title.ifBlank("Entry Details"))
+        .vaultBackground(accentGlow: record.template.accentColor)
+        .navigationTitle(record.title.ifBlank(record.template.title))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.background, for: .navigationBar)
+        .toolbarBackground(Theme.background.opacity(0.9), for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    shareEntry()
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                }
-                .accessibilityLabel("Share entry")
-
-                Button {
+                Button("Edit") {
+                    Haptics.light()
                     showingEditor = true
-                } label: {
-                    Image(systemName: "square.and.pencil")
                 }
-                .accessibilityLabel("Edit entry")
+                .fontWeight(.semibold)
 
-                Button(role: .destructive) {
-                    confirmingDelete = true
+                Menu {
+                    Button {
+                        shareEntry()
+                    } label: {
+                        Label("Share via Kryptos QR", systemImage: "qrcode")
+                    }
+
+                    if record.template == .qrCode, let rawValue = originalQRValue, !rawValue.isEmpty {
+                        Button {
+                            qrPayload = QRPayload(
+                                value: rawValue,
+                                title: record.title,
+                                subtitle: "Scannable by any standard QR reader"
+                            )
+                        } label: {
+                            Label("Show original QR", systemImage: "viewfinder")
+                        }
+                    }
+
+                    if let primary = record.template.primaryCopyField(from: populatedFields) {
+                        Button {
+                            copy(primary)
+                        } label: {
+                            Label("Copy \(primary.name)", systemImage: "doc.on.doc")
+                        }
+                    }
+
+                    Divider()
+
+                    Button(role: .destructive) {
+                        confirmingDelete = true
+                    } label: {
+                        Label("Delete Entry", systemImage: "trash")
+                    }
                 } label: {
-                    Image(systemName: "trash")
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 17, weight: .semibold))
                 }
-                .accessibilityLabel("Delete entry")
+                .accessibilityLabel("More actions")
             }
         }
         .sheet(isPresented: $showingEditor) {
@@ -69,16 +96,22 @@ struct EntryDetailView: View {
         .sheet(item: $qrPayload) { payload in
             QRShareView(payload: payload)
         }
+        .fullScreenCover(isPresented: $showingAttachmentViewer) {
+            if let attachment, let image = UIImage(data: attachment) {
+                AttachmentLightboxView(
+                    image: image,
+                    title: record.title.ifBlank(record.template.title)
+                )
+            }
+        }
         .alert("Delete this entry?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) {
                 let id = record.id
-                // Pop first: the list's navigationDestination resolves the
-                // record by id, so deleting while still pushed briefly renders
-                // the "Entry not found" fallback.
                 dismiss()
                 modelContext.delete(record)
                 try? modelContext.save()
                 ExpiryReminderService.shared.cancelReminders(for: id)
+                Haptics.success()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -96,7 +129,7 @@ struct EntryDetailView: View {
             ProgressView()
                 .tint(Theme.accent)
             Text("Decrypting securely…")
-                .font(.subheadline)
+                .font(Theme.caption)
                 .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -106,6 +139,7 @@ struct EntryDetailView: View {
         ScrollView {
             VStack(spacing: Theme.space5) {
                 heroSection
+                quickActionBar
 
                 if let status = ExpiryStatus(date: expiryDate) {
                     expiryBanner(status)
@@ -119,41 +153,111 @@ struct EntryDetailView: View {
                     attachmentSection(image)
                 }
 
-                shareSection
-
-                Text("Tap a value to reveal and copy it. The clipboard clears automatically after 30 seconds.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textTertiary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, Theme.space4)
+                metadataFooter
             }
             .padding(.horizontal, Theme.space4)
-            .padding(.top, Theme.space4)
+            .padding(.top, Theme.space3)
             .padding(.bottom, Theme.space8)
         }
         .scrollIndicators(.hidden)
     }
 
     private var heroSection: some View {
-        VaultHeroCard(template: record.template, title: record.title, fields: fields, attachment: attachment)
-            .frame(maxWidth: 360)
-            .frame(maxWidth: .infinity)
-            .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
+        Group {
+            if heroShowsAttachment {
+                Button {
+                    Haptics.light()
+                    showingAttachmentViewer = true
+                } label: {
+                    VaultHeroCard(template: record.template, title: record.title, fields: fields, attachment: attachment)
+                }
+                .buttonStyle(PressableButtonStyle(amount: 0.985))
+                .accessibilityHint("Double tap to view full screen")
+            } else {
+                VaultHeroCard(template: record.template, title: record.title, fields: fields, attachment: attachment)
+            }
+        }
+        .frame(maxWidth: 380)
+        .frame(maxWidth: .infinity)
+        .shadow(color: record.template.accentColor.opacity(0.18), radius: 24, y: 10)
+    }
+
+    // MARK: - Quick Actions Strip
+
+    private var quickActionBar: some View {
+        HStack(spacing: 10) {
+            if let primary = record.template.primaryCopyField(from: populatedFields) {
+                QuickActionPill(
+                    title: "Copy",
+                    icon: copiedFieldID == primary.id ? "checkmark" : "doc.on.doc",
+                    tint: copiedFieldID == primary.id ? Theme.success : Theme.accent
+                ) {
+                    copy(primary)
+                }
+            }
+
+            if !sensitiveFields.isEmpty {
+                let allRevealed = sensitiveFields.allSatisfy { revealedFields.contains($0.id) }
+                QuickActionPill(
+                    title: allRevealed ? "Hide" : "Reveal",
+                    icon: allRevealed ? "eye.slash" : "eye",
+                    tint: Theme.textPrimary
+                ) {
+                    Haptics.selection()
+                    withAnimation(Theme.snappy) {
+                        if allRevealed {
+                            revealedFields.removeAll()
+                        } else {
+                            sensitiveFields.forEach { revealedFields.insert($0.id) }
+                        }
+                    }
+                }
+            }
+
+            QuickActionPill(
+                title: "Share QR",
+                icon: "qrcode",
+                tint: Theme.textPrimary
+            ) {
+                Haptics.light()
+                shareEntry()
+            }
+
+            if record.template == .qrCode, let rawValue = originalQRValue, !rawValue.isEmpty {
+                QuickActionPill(
+                    title: "Original",
+                    icon: "viewfinder",
+                    tint: record.template.accentColor
+                ) {
+                    Haptics.light()
+                    qrPayload = QRPayload(
+                        value: rawValue,
+                        title: record.title,
+                        subtitle: "Scannable by any standard QR reader"
+                    )
+                }
+            }
+        }
     }
 
     private func expiryBanner(_ status: ExpiryStatus) -> some View {
         HStack(spacing: Theme.space3) {
-            Image(systemName: status.symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(status.tint)
+            ZStack {
+                Circle()
+                    .fill(status.tint.opacity(0.16))
+                    .frame(width: 36, height: 36)
+                Image(systemName: status.symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(status.tint)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(status.label)
-                    .font(Theme.headline)
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 if let reminderText {
                     Text(reminderText)
-                        .font(.footnote)
+                        .font(.system(size: 12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -161,10 +265,10 @@ struct EntryDetailView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(Theme.space4)
+        .padding(14)
         .background(
             RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
-                .fill(status.tint.opacity(0.1))
+                .fill(status.tint.opacity(0.09))
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
@@ -175,21 +279,29 @@ struct EntryDetailView: View {
 
     private var valuesSection: some View {
         VStack(alignment: .leading, spacing: Theme.space3) {
-            VaultSectionHeader(title: "Values", symbol: "list.bullet.rectangle", tint: record.template.accentColor)
+            VaultSectionHeader(
+                title: "Details",
+                symbol: "list.bullet.rectangle.portrait",
+                tint: record.template.accentColor,
+                trailingText: "\(populatedFields.count)"
+            )
 
             VaultCard(padding: 0) {
                 VStack(spacing: 0) {
                     ForEach(Array(populatedFields.enumerated()), id: \.element.id) { index, field in
-                        if index > 0 { VaultDivider() }
+                        if index > 0 { VaultDivider(leadingInset: Theme.space4) }
                         FieldRow(
                             template: record.template,
                             field: field,
                             sensitive: isSensitive(field),
                             revealed: !isSensitive(field) || revealedFields.contains(field.id),
+                            isCopied: copiedFieldID == field.id,
                             onToggle: { toggleReveal(field) },
                             onValueTap: {
                                 if isSensitive(field) {
-                                    revealedFields.insert(field.id)
+                                    withAnimation(Theme.snappy) {
+                                        _ = revealedFields.insert(field.id)
+                                    }
                                 }
                                 copy(field)
                             },
@@ -203,48 +315,57 @@ struct EntryDetailView: View {
 
     private func attachmentSection(_ image: UIImage) -> some View {
         VStack(alignment: .leading, spacing: Theme.space3) {
-            VaultSectionHeader(title: "Attachment", symbol: "paperclip", tint: record.template.accentColor)
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
-                        .stroke(Theme.stroke, lineWidth: 1)
-                )
-                .accessibilityLabel("Scanned attachment")
+            VaultSectionHeader(title: "Scanned Document", symbol: "doc.viewfinder", tint: record.template.accentColor)
+
+            Button {
+                Haptics.light()
+                showingAttachmentViewer = true
+            } label: {
+                ZStack(alignment: .bottomTrailing) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
+                                .stroke(Theme.specularStroke, lineWidth: 1)
+                        )
+
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("Expand")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.62), in: Capsule())
+                    .padding(12)
+                }
+            }
+            .buttonStyle(PressableButtonStyle(amount: 0.985))
+            .accessibilityLabel("View scanned attachment full screen")
         }
     }
 
-    private var shareSection: some View {
-        VStack(spacing: Theme.space3) {
-            Button {
-                shareEntry()
-            } label: {
-                Label("Share with another device", systemImage: "square.and.arrow.up")
+    private var metadataFooter: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                Text("AES-256-GCM · Updated \(record.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .foregroundStyle(Theme.textTertiary)
 
-            Text("Scan the QR from another Kryptos app (iOS or Android) to import this entry instantly. Works fully offline.")
-                .font(.footnote)
-                .foregroundStyle(Theme.textTertiary)
+            Text("Tap any value to copy. Clipboard clears automatically after 30 seconds.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textTertiary.opacity(0.8))
                 .multilineTextAlignment(.center)
-
-            if record.template == .qrCode, let rawValue = originalQRValue, !rawValue.isEmpty {
-                Button {
-                    qrPayload = QRPayload(value: rawValue, title: record.title)
-                } label: {
-                    Label("Show original QR", systemImage: "qrcode")
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .padding(.top, Theme.space2)
-
-                Text("The original QR — scannable by any QR reader (Wi-Fi, URL, vCard, etc.).")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textTertiary)
-                    .multilineTextAlignment(.center)
-            }
         }
+        .padding(.top, Theme.space2)
+        .padding(.horizontal, Theme.space4)
     }
 
     @ViewBuilder
@@ -252,7 +373,7 @@ struct EntryDetailView: View {
         VStack {
             Spacer()
             if let toastMessage {
-                VaultToast(message: toastMessage)
+                VaultToast(message: toastMessage, subtitle: toastSubtitle)
                     .padding(.bottom, Theme.space6)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -267,6 +388,10 @@ struct EntryDetailView: View {
         fields.filter { !$0.value.isEmpty }
     }
 
+    private var sensitiveFields: [VaultField] {
+        populatedFields.filter { isSensitive($0) }
+    }
+
     private var expiryDate: Date? {
         ExpiryReminderService.shared.expiryDate(forFields: fields, template: record.template)
     }
@@ -275,9 +400,9 @@ struct EntryDetailView: View {
         guard ExpiryReminderService.shared.isEnabled, let expiry = expiryDate else { return nil }
         let formatted = expiry.formatted(date: .abbreviated, time: .omitted)
         if expiry < .now {
-            return "Expired on \(formatted). Update the Expiry field to schedule new reminders."
+            return "Expired on \(formatted). Update the Expiry field to reschedule reminders."
         }
-        return "Reminders set for 30, 7, and 1 day before \(formatted)."
+        return "Reminders scheduled 30, 7, and 1 day before \(formatted)."
     }
 
     private var heroShowsAttachment: Bool {
@@ -324,6 +449,7 @@ struct EntryDetailView: View {
     }
 
     private func toggleReveal(_ field: VaultField) {
+        Haptics.selection()
         withAnimation(Theme.snappy) {
             if revealedFields.contains(field.id) {
                 revealedFields.remove(field.id)
@@ -335,7 +461,17 @@ struct EntryDetailView: View {
 
     private func copy(_ field: VaultField) {
         SecureClipboard.copy(value: field.value)
-        triggerToast(message: "Copied \(field.name)")
+        Haptics.light()
+
+        withAnimation(Theme.snappy) { copiedFieldID = field.id }
+        triggerToast(message: "Copied \(field.name)", subtitle: "Clears clipboard in 30s")
+
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if copiedFieldID == field.id {
+                withAnimation(Theme.snappy) { copiedFieldID = nil }
+            }
+        }
     }
 
     private func shareEntry() {
@@ -344,22 +480,29 @@ struct EntryDetailView: View {
             title: record.title,
             fields: fields
         )
-        qrPayload = QRPayload(value: value, title: record.title)
+        qrPayload = QRPayload(
+            value: value,
+            title: record.title,
+            subtitle: "Scan from another Kryptos app (iOS or Android) to import offline."
+        )
     }
 
-    private func triggerToast(message: String) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-
+    private func triggerToast(message: String, subtitle: String?) {
         toastTask?.cancel()
-        withAnimation(Theme.springSoft) { toastMessage = message }
+        withAnimation(Theme.springSoft) {
+            toastMessage = message
+            toastSubtitle = subtitle
+        }
 
         toastTask = Task {
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(2.2))
             guard !Task.isCancelled else { return }
-            withAnimation(Theme.springSoft) { toastMessage = nil }
+            withAnimation(Theme.springSoft) {
+                toastMessage = nil
+                toastSubtitle = nil
+            }
         }
     }
-
 
     private func isSensitive(_ field: VaultField) -> Bool {
         let fieldName = field.name.lowercased()
@@ -370,6 +513,39 @@ struct EntryDetailView: View {
             return fieldName == "number" || fieldName.contains("card number")
         }
         return false
+    }
+}
+
+private struct QuickActionPill: View {
+    let title: String
+    let icon: String
+    var tint: Color = Theme.textPrimary
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .contentTransition(.symbolEffect(.replace))
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 60)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                    .fill(Theme.surfaceGradient)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                    .stroke(Theme.specularStroke, lineWidth: 1)
+            )
+        }
+        .buttonStyle(PressableButtonStyle(amount: 0.95))
     }
 }
 

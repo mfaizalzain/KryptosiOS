@@ -103,43 +103,157 @@ enum VaultTemplate: String, Codable, CaseIterable, Identifiable {
     /// Accent tint used for icons, chips, and highlights of this template.
     var accentColor: Color {
         switch self {
-        case .idCard: Color(red: 122/255, green: 158/255, blue: 255/255)
-        case .passport: Color(red: 108/255, green: 150/255, blue: 255/255)
-        case .driversLicense: Color(red: 92/255, green: 200/255, blue: 205/255)
-        case .birthCertificate: Color(red: 96/255, green: 200/255, blue: 160/255)
-        case .paymentCard: Color(red: 190/255, green: 140/255, blue: 235/255)
-        case .bankAccount: Color(red: 90/255, green: 190/255, blue: 220/255)
-        case .taxNumber: Color(red: 255/255, green: 170/255, blue: 110/255)
-        case .apiKey: Color(red: 150/255, green: 165/255, blue: 190/255)
-        case .note: Color(red: 255/255, green: 210/255, blue: 90/255)
-        case .qrCode: Color(red: 110/255, green: 180/255, blue: 255/255)
+        case .idCard: Color(red: 96/255, green: 158/255, blue: 255/255)
+        case .passport: Color(red: 120/255, green: 146/255, blue: 255/255)
+        case .driversLicense: Color(red: 64/255, green: 206/255, blue: 212/255)
+        case .birthCertificate: Color(red: 72/255, green: 208/255, blue: 158/255)
+        case .paymentCard: Color(red: 186/255, green: 138/255, blue: 255/255)
+        case .bankAccount: Color(red: 74/255, green: 188/255, blue: 235/255)
+        case .taxNumber: Color(red: 255/255, green: 162/255, blue: 96/255)
+        case .apiKey: Color(red: 142/255, green: 172/255, blue: 212/255)
+        case .note: Color(red: 247/255, green: 196/255, blue: 88/255)
+        case .qrCode: Color(red: 88/255, green: 186/255, blue: 255/255)
         }
     }
 
-    /// The gradient drawn behind hero cards for this template.
+    /// Rich dark-luxe gradient drawn behind hero cards for this template.
     var heroGradient: LinearGradient {
         switch self {
         case .idCard:
-            LinearGradient(colors: [Color(red: 0.05, green: 0.20, blue: 0.50), Color(red: 0.00, green: 0.34, blue: 0.82)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.08, green: 0.22, blue: 0.56), Color(red: 0.04, green: 0.13, blue: 0.34)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .passport:
-            LinearGradient(colors: [Color(red: 0.06, green: 0.09, blue: 0.20), Color(red: 0.10, green: 0.22, blue: 0.46)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.11, green: 0.16, blue: 0.36), Color(red: 0.05, green: 0.08, blue: 0.20)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .driversLicense:
-            LinearGradient(colors: [Color(red: 0.04, green: 0.30, blue: 0.45), Color(red: 0.10, green: 0.55, blue: 0.65)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.05, green: 0.34, blue: 0.44), Color(red: 0.04, green: 0.17, blue: 0.28)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .birthCertificate:
-            LinearGradient(colors: [Color(red: 0.05, green: 0.34, blue: 0.30), Color(red: 0.12, green: 0.55, blue: 0.45)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.06, green: 0.34, blue: 0.28), Color(red: 0.04, green: 0.16, blue: 0.17)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .paymentCard:
-            LinearGradient(colors: [Color(red: 0.08, green: 0.08, blue: 0.14), Color(red: 0.18, green: 0.10, blue: 0.32), Color(red: 0.38, green: 0.12, blue: 0.42)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.16, green: 0.11, blue: 0.34), Color(red: 0.09, green: 0.08, blue: 0.18), Color(red: 0.26, green: 0.10, blue: 0.34)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .bankAccount:
-            LinearGradient(colors: [Color(red: 0.05, green: 0.32, blue: 0.40), Color(red: 0.08, green: 0.46, blue: 0.50)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.05, green: 0.28, blue: 0.40), Color(red: 0.04, green: 0.14, blue: 0.24)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .taxNumber:
-            LinearGradient(colors: [Color(red: 0.42, green: 0.18, blue: 0.10), Color(red: 0.65, green: 0.32, blue: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.42, green: 0.20, blue: 0.10), Color(red: 0.20, green: 0.10, blue: 0.08)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .apiKey:
-            LinearGradient(colors: [Color(red: 0.08, green: 0.10, blue: 0.16), Color(red: 0.22, green: 0.24, blue: 0.32)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.11, green: 0.15, blue: 0.24), Color(red: 0.06, green: 0.08, blue: 0.14)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .note:
-            LinearGradient(colors: [Color(red: 0.92, green: 0.74, blue: 0.18), Color(red: 0.98, green: 0.85, blue: 0.32)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.30, green: 0.23, blue: 0.08), Color(red: 0.17, green: 0.13, blue: 0.06)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         case .qrCode:
-            LinearGradient(colors: [Color(red: 0.08, green: 0.30, blue: 0.55), Color(red: 0.10, green: 0.55, blue: 0.78)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(
+                colors: [Color(red: 0.06, green: 0.28, blue: 0.50), Color(red: 0.04, green: 0.15, blue: 0.30)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
         }
+    }
+
+    /// Concise masked preview shown under an entry's title in list rows so
+    /// rows carry useful context instead of repeating the section header.
+    func rowPreview(from fields: [VaultField]) -> String {
+        switch self {
+        case .paymentCard:
+            let digits = fields.firstValue("Number", "Card number").digitsOnly
+            let issuer = fields.value("Issuer")
+            let masked = digits.count >= 4 ? "•••• \(digits.suffix(4))" : ""
+            if !issuer.isEmpty && !masked.isEmpty { return "\(issuer) · \(masked)" }
+            return !masked.isEmpty ? masked : issuer.ifBlank(title)
+        case .passport:
+            let number = fields.value("Passport number").filter { !$0.isWhitespace }
+            let nationality = fields.value("Nationality")
+            let masked = number.count > 4 ? "•••• \(number.suffix(4))" : ""
+            if !nationality.isEmpty && !masked.isEmpty { return "\(nationality) · \(masked)" }
+            return !masked.isEmpty ? masked : nationality.ifBlank(title)
+        case .idCard:
+            let number = fields.value("ID number").filter { !$0.isWhitespace }
+            let name = fields.value("Full name")
+            let masked = number.count > 4 ? "•••• \(number.suffix(4))" : ""
+            if !masked.isEmpty { return masked }
+            return name.ifBlank(title)
+        case .driversLicense:
+            let number = fields.value("License number").filter { !$0.isWhitespace }
+            let licenseClass = fields.value("Class")
+            let masked = number.count > 4 ? "•••• \(number.suffix(4))" : ""
+            if !licenseClass.isEmpty && !masked.isEmpty { return "Class \(licenseClass) · \(masked)" }
+            return !masked.isEmpty ? masked : licenseClass.ifBlank(title)
+        case .bankAccount:
+            let bank = fields.value("Bank")
+            let acct = fields.firstValue("Account number", "IBAN").filter { !$0.isWhitespace }
+            let masked = acct.count > 4 ? "•••• \(acct.suffix(4))" : ""
+            if !bank.isEmpty && !masked.isEmpty { return "\(bank) · \(masked)" }
+            return !masked.isEmpty ? masked : bank.ifBlank(title)
+        case .apiKey:
+            let service = fields.value("Service")
+            let env = fields.value("Environment")
+            if !service.isEmpty && !env.isEmpty { return "\(service) · \(env)" }
+            return !env.isEmpty ? env : service.ifBlank("Encrypted credential")
+        case .taxNumber:
+            let country = fields.value("Country")
+            let num = fields.value("Tax number").filter { !$0.isWhitespace }
+            let masked = num.count > 4 ? "•••• \(num.suffix(4))" : ""
+            if !country.isEmpty && !masked.isEmpty { return "\(country) · \(masked)" }
+            return !masked.isEmpty ? masked : country.ifBlank(title)
+        case .note:
+            let firstLine = fields.value("Content")
+                .split(whereSeparator: \.isNewline)
+                .map(String.init)
+                .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
+            return firstLine.ifBlank("Encrypted note")
+        case .qrCode:
+            let qrType = fields.value("QR type")
+            return qrType.isEmpty ? "Scannable QR code" : "\(qrType) QR"
+        case .birthCertificate:
+            let dob = fields.value("Date of birth")
+            return dob.ifBlank(fields.value("Full name").ifBlank(title))
+        }
+    }
+
+    /// Picks the most useful value for quick one-tap copy from the vault list.
+    func primaryCopyField(from fields: [VaultField]) -> VaultField? {
+        let priority: [String]
+        switch self {
+        case .paymentCard: priority = ["Number", "Card number", "Cardholder"]
+        case .passport: priority = ["Passport number", "Full name", "Surname"]
+        case .idCard: priority = ["ID number", "Full name"]
+        case .driversLicense: priority = ["License number", "Full name"]
+        case .bankAccount: priority = ["Account number", "IBAN", "SWIFT/BIC"]
+        case .taxNumber: priority = ["Tax number", "Full name"]
+        case .apiKey: priority = ["Key", "Secret", "Service"]
+        case .note: priority = ["Content"]
+        case .qrCode: priority = ["Data"]
+        case .birthCertificate: priority = ["Registration number", "Full name"]
+        }
+
+        for key in priority {
+            if let match = fields.first(where: { $0.name.localizedCaseInsensitiveCompare(key) == .orderedSame && !$0.value.isEmpty }) {
+                return match
+            }
+        }
+        return fields.first(where: { !$0.value.isEmpty })
     }
 
     /// Whether this template's hero card should show an expiry badge.

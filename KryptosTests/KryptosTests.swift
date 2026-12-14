@@ -8,12 +8,27 @@
 import XCTest
 @testable import Kryptos
 
-private final class InMemoryKeychain: KeychainStoring {
+private nonisolated final class InMemoryKeychain: KeychainStoring, @unchecked Sendable {
+    private let lock = NSLock()
     private var store: [String: Data] = [:]
 
-    func data(for key: String) -> Data? { store[key] }
-    func set(_ data: Data, for key: String) throws { store[key] = data }
-    func remove(_ key: String) { store[key] = nil }
+    func data(for key: String) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return store[key]
+    }
+
+    func set(_ data: Data, for key: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        store[key] = data
+    }
+
+    func remove(_ key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        store[key] = nil
+    }
 }
 
 @MainActor

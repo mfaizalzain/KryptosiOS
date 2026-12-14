@@ -1,41 +1,66 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Brand identity
 //
-// Kryptos 2.0 design system. The app is dark-first by design: a vault that
-// glows in the dark feels secure. All screens read their colors, gradients,
-// spacing, radii, and type from this single file so the whole product stays
-// consistent and can be re-themed in one place.
-//
-// The app locks itself to the dark appearance (see `KryptosApp`), so these
-// values are absolute rather than adaptive.
+// Kryptos 3.0 "Obsidian Glass" design system.
+// Crafted dark-first: deep obsidian canvases, luminous hairline specular edges,
+// tactile glass surfaces, crisp geometric typography, and disciplined semantic
+// accents so sensitive documents feel engineered and trustworthy.
 
 enum Theme {
     // MARK: Surfaces
 
-    /// App background (deep space navy).
-    static let background = Color(red: 9/255, green: 13/255, blue: 26/255)
-    /// Elevated surfaces — cards, rows, sheets.
-    static let surface = Color(red: 17/255, green: 24/255, blue: 44/255)
-    /// Slightly lighter surface for hover/pressed states and separators.
-    static let surfaceRaised = Color(red: 26/255, green: 35/255, blue: 60/255)
-    /// Recessed surface for inputs sitting inside an already-elevated card.
-    static let surfaceSunken = Color(red: 13/255, green: 19/255, blue: 36/255)
-    /// Subtle stroke color for cards and controls.
+    /// Deep obsidian app canvas.
+    static let background = Color(red: 7/255, green: 10/255, blue: 18/255)
+    /// Subtle midnight depth stop for vertical background gradients.
+    static let backgroundElevated = Color(red: 12/255, green: 16/255, blue: 29/255)
+    /// Primary elevated card/container surface.
+    static let surface = Color(red: 18/255, green: 23/255, blue: 38/255)
+    /// Raised surface for interactive pills, secondary chips, and nested panels.
+    static let surfaceRaised = Color(red: 27/255, green: 34/255, blue: 54/255)
+    /// Recessed surface for text inputs inside elevated cards.
+    static let surfaceSunken = Color(red: 11/255, green: 15/255, blue: 26/255)
+    /// Hairline border for containers.
     static let stroke = Color.white.opacity(0.08)
-    /// A more assertive stroke for focused or selected chrome.
-    static let strokeStrong = Color.white.opacity(0.16)
+    /// Crisp border for focused inputs and active states.
+    static let strokeStrong = Color.white.opacity(0.18)
+
+    /// Top-lit specular border gradient that gives dark cards subtle physical thickness.
+    static let specularStroke = LinearGradient(
+        colors: [
+            Color.white.opacity(0.18),
+            Color.white.opacity(0.06),
+            Color.white.opacity(0.02)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    /// Subtle inner surface sheen for elevated cards.
+    static let surfaceGradient = LinearGradient(
+        colors: [
+            Color(red: 22/255, green: 28/255, blue: 46/255),
+            Color(red: 16/255, green: 21/255, blue: 35/255)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
 
     // MARK: Text
 
-    static let textPrimary = Color(red: 235/255, green: 240/255, blue: 250/255)
-    static let textSecondary = Color(red: 155/255, green: 166/255, blue: 192/255)
-    static let textTertiary = Color(red: 110/255, green: 121/255, blue: 150/255)
+    static let textPrimary = Color(red: 242/255, green: 245/255, blue: 252/255)
+    static let textSecondary = Color(red: 158/255, green: 169/255, blue: 194/255)
+    static let textTertiary = Color(red: 104/255, green: 115/255, blue: 142/255)
 
-    // MARK: Accent
+    // MARK: Accent & Brand
 
-    static let accent = Color(red: 96/255, green: 152/255, blue: 255/255)
-    static let accentDeep = Color(red: 0/255, green: 86/255, blue: 210/255)
+    /// Electric cobalt primary accent matching the Kryptos BrandMark.
+    static let accent = Color(red: 82/255, green: 148/255, blue: 255/255)
+    static let accentDeep = Color(red: 30/255, green: 94/255, blue: 235/255)
+    static let accentGlow = Color(red: 64/255, green: 132/255, blue: 255/255)
+    static let proGold = Color(red: 247/255, green: 195/255, blue: 92/255)
+    static let proAmber = Color(red: 224/255, green: 146/255, blue: 48/255)
 
     static let accentGradient = LinearGradient(
         colors: [accent, accentDeep],
@@ -43,21 +68,27 @@ enum Theme {
         endPoint: .bottomTrailing
     )
 
+    static let proGradient = LinearGradient(
+        colors: [
+            Color(red: 46/255, green: 36/255, blue: 22/255),
+            Color(red: 27/255, green: 24/255, blue: 38/255)
+        ],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
     /// Full-bleed app background gradient used behind scroll content.
     static let backgroundGradient = LinearGradient(
-        colors: [
-            Color(red: 9/255, green: 13/255, blue: 26/255),
-            Color(red: 13/255, green: 19/255, blue: 38/255)
-        ],
+        colors: [background, backgroundElevated, background],
         startPoint: .top,
         endPoint: .bottom
     )
 
     // MARK: Semantic colors
 
-    static let success = Color(red: 66/255, green: 199/255, blue: 138/255)
-    static let warning = Color(red: 255/255, green: 176/255, blue: 60/255)
-    static let danger = Color(red: 255/255, green: 105/255, blue: 115/255)
+    static let success = Color(red: 56/255, green: 211/255, blue: 148/255)
+    static let warning = Color(red: 255/255, green: 184/255, blue: 68/255)
+    static let danger = Color(red: 255/255, green: 98/255, blue: 112/255)
 
     // MARK: Spacing scale
 
@@ -71,44 +102,69 @@ enum Theme {
 
     // MARK: Radii
 
-    static let radiusSmall: CGFloat = 10
+    static let radiusSmall: CGFloat = 12
     static let radiusMedium: CGFloat = 16
     static let radiusLarge: CGFloat = 22
+    static let radiusXL: CGFloat = 26
     static let radiusPill: CGFloat = 999
 
     // MARK: Control metrics
 
-    /// Minimum height for primary/secondary buttons. Comfortably above the
-    /// 44pt hit-target floor.
-    static let controlHeight: CGFloat = 52
-    /// Height of compact controls: search fields, chips, inline pickers.
-    static let controlHeightCompact: CGFloat = 46
+    /// Primary button height — comfortably above the 44pt hit-target floor.
+    static let controlHeight: CGFloat = 54
+    /// Height of compact controls: search fields, inline buttons.
+    static let controlHeightCompact: CGFloat = 48
 
     // MARK: Type ramp
+    //
+    // Clean SF Pro geometric hierarchy (no overly soft rounded fonts on headings)
+    // paired with monospaced figures for numbers, counts, and sensitive values.
 
-    static let titleLarge = Font.system(size: 32, weight: .bold, design: .rounded)
-    static let titleMedium = Font.system(size: 24, weight: .bold, design: .rounded)
-    static let headline = Font.system(size: 17, weight: .semibold, design: .rounded)
-    static let body = Font.system(size: 16, weight: .regular)
-    static let bodyMedium = Font.system(size: 16, weight: .medium)
-    static let caption = Font.system(size: 13, weight: .medium)
-    static let captionSmall = Font.system(size: 11, weight: .semibold)
+    static let display = Font.system(size: 34, weight: .bold, design: .default)
+    static let titleLarge = Font.system(size: 30, weight: .bold, design: .default)
+    static let titleMedium = Font.system(size: 22, weight: .bold, design: .default)
+    static let headline = Font.system(size: 16, weight: .semibold, design: .default)
+    static let body = Font.system(size: 15, weight: .regular, design: .default)
+    static let bodyMedium = Font.system(size: 15, weight: .medium, design: .default)
+    static let caption = Font.system(size: 13, weight: .medium, design: .default)
+    static let captionSmall = Font.system(size: 11, weight: .semibold, design: .default)
+    static let mono = Font.system(size: 15, weight: .medium, design: .monospaced)
+    static let monoCaption = Font.system(size: 12, weight: .medium, design: .monospaced)
 
     // MARK: Motion
 
-    /// Standard springy response for taps and state flips.
-    static let springFast = Animation.spring(response: 0.3, dampingFraction: 0.72)
-    /// Slightly softer spring for content that moves a longer distance.
-    static let springSoft = Animation.spring(response: 0.42, dampingFraction: 0.82)
-    /// Snappy curve for selection changes (chips, segmented state).
-    static let snappy = Animation.snappy(duration: 0.25)
+    static let springFast = Animation.spring(response: 0.28, dampingFraction: 0.76)
+    static let springSoft = Animation.spring(response: 0.42, dampingFraction: 0.84)
+    static let snappy = Animation.snappy(duration: 0.24)
+}
+
+// MARK: - Haptics
+
+@MainActor
+enum Haptics {
+    static func light() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    static func medium() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    static func selection() {
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    static func warning() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
 }
 
 // MARK: - Motion accessibility
 
-/// Ambient, purely decorative animation should stop entirely when the user has
-/// asked the system to reduce motion. Reading this in one place keeps every
-/// decorative view honest.
 struct AmbientMotionKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -123,16 +179,30 @@ extension EnvironmentValues {
 
 // MARK: - Shared view modifiers
 
-/// Dark-first scroll background that works inside a NavigationStack.
+/// Obsidian canvas with a soft cobalt zenith glow so scroll screens feel dimensional.
 struct VaultBackground: ViewModifier {
+    var accentGlow: Color = Theme.accent
+
     func body(content: Content) -> some View {
         content
-            .background(Theme.backgroundGradient.ignoresSafeArea())
+            .background {
+                ZStack(alignment: .top) {
+                    Theme.backgroundGradient
+                    RadialGradient(
+                        colors: [accentGlow.opacity(0.14), accentGlow.opacity(0.03), .clear],
+                        center: .top,
+                        startRadius: 10,
+                        endRadius: 380
+                    )
+                    .frame(height: 360)
+                    .allowsHitTesting(false)
+                }
+                .ignoresSafeArea()
+            }
     }
 }
 
-/// Applies the vault look to a `List` or `Form`, which otherwise render with
-/// the system grouped-table chrome and read as a different app.
+/// Applies the vault look to a `List` or `Form` where still used.
 struct VaultFormChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -144,109 +214,152 @@ struct VaultFormChrome: ViewModifier {
 }
 
 extension View {
-    /// Applies the dark-first vault background.
-    func vaultBackground() -> some View {
-        modifier(VaultBackground())
+    func vaultBackground(accentGlow: Color = Theme.accent) -> some View {
+        modifier(VaultBackground(accentGlow: accentGlow))
     }
 
-    /// Applies vault styling to a `List`/`Form` so settings, editor, and detail
-    /// screens match the rest of the product instead of the system default.
     func vaultFormChrome() -> some View {
         modifier(VaultFormChrome())
     }
 
-    /// Springy press feedback used by cards and primary buttons.
     func pressScale(_ isPressed: Bool, amount: CGFloat = 0.97) -> some View {
         scaleEffect(isPressed ? amount : 1)
             .animation(Theme.springFast, value: isPressed)
     }
 }
 
-/// A 1px divider in the theme stroke color.
+/// Hairline divider with optional leading inset.
 struct VaultDivider: View {
+    var leadingInset: CGFloat = 0
+
     var body: some View {
         Rectangle()
             .fill(Theme.stroke)
             .frame(height: 1)
+            .padding(.leading, leadingInset)
     }
 }
 
 // MARK: - Button styles
 
-/// The single filled call-to-action style. Every prominent button in the app
-/// uses this so weight, radius, glow, and press feedback stay identical.
+/// Filled cobalt call-to-action pill with specular top highlight and ambient glow.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     var fullWidth = true
+    var height: CGFloat = Theme.controlHeight
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.headline)
             .foregroundStyle(.white)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: Theme.controlHeight)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .padding(.horizontal, fullWidth ? Theme.space4 : Theme.space5)
-            .background(Theme.accentGradient, in: Capsule())
-            .opacity(isEnabled ? 1 : 0.45)
-            .shadow(color: Theme.accent.opacity(isEnabled ? 0.35 : 0), radius: 14, y: 6)
-            .pressScale(configuration.isPressed, amount: 0.96)
+            .background(
+                Capsule()
+                    .fill(Theme.accentGradient)
+            )
+            .overlay(
+                Capsule()
+                    .stroke(
+                        LinearGradient(
+                            colors: [.white.opacity(0.32), .white.opacity(0.04)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
+            )
+            .opacity(isEnabled ? 1 : 0.42)
+            .shadow(color: Theme.accentDeep.opacity(isEnabled ? 0.42 : 0), radius: 16, y: 8)
+            .pressScale(configuration.isPressed, amount: 0.97)
     }
 }
 
-/// The outlined counterpart to `PrimaryButtonStyle`.
+/// Elevated dark-glass secondary action pill.
 struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     var fullWidth = true
     var tint: Color = Theme.textPrimary
+    var height: CGFloat = Theme.controlHeight
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.headline)
             .foregroundStyle(tint)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: Theme.controlHeight)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
             .padding(.horizontal, fullWidth ? Theme.space4 : Theme.space5)
-            .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
-            .opacity(isEnabled ? 1 : 0.45)
-            .pressScale(configuration.isPressed, amount: 0.96)
+            .background(
+                Capsule()
+                    .fill(configuration.isPressed ? Theme.surfaceRaised : Theme.surface)
+            )
+            .overlay(Capsule().stroke(Theme.specularStroke, lineWidth: 1))
+            .opacity(isEnabled ? 1 : 0.42)
+            .pressScale(configuration.isPressed, amount: 0.97)
     }
 }
 
-/// Press feedback with no chrome of its own — for cards and custom labels.
-struct PressableButtonStyle: ButtonStyle {
-    var amount: CGFloat = 0.97
+/// Destructive outlined pill button for dangerous actions.
+struct DestructiveButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    var fullWidth = true
+    var height: CGFloat = Theme.controlHeightCompact
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.9 : 1)
+            .font(Theme.headline)
+            .foregroundStyle(Theme.danger)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
+            .padding(.horizontal, Theme.space4)
+            .background(
+                Capsule()
+                    .fill(Theme.danger.opacity(configuration.isPressed ? 0.2 : 0.12))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(Theme.danger.opacity(0.3), lineWidth: 1)
+            )
+            .opacity(isEnabled ? 1 : 0.42)
+            .pressScale(configuration.isPressed, amount: 0.97)
+    }
+}
+
+/// Press feedback with no chrome of its own — for cards and custom interactive tiles.
+struct PressableButtonStyle: ButtonStyle {
+    var amount: CGFloat = 0.975
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.92 : 1)
             .pressScale(configuration.isPressed, amount: amount)
     }
 }
 
 // MARK: - Card container
 
-/// The standard elevated card container used across the app.
+/// Elevated obsidian card with subtle gradient fill and top-lit specular border.
 struct VaultCard<Content: View>: View {
     var padding: CGFloat = Theme.space4
+    var cornerRadius: CGFloat = Theme.radiusLarge
     @ViewBuilder var content: Content
 
     var body: some View {
         content
             .padding(padding)
             .background(
-                RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
-                    .fill(Theme.surface)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Theme.surfaceGradient)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
-                    .stroke(Theme.stroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(Theme.specularStroke, lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+            .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
     }
 }
 
 // MARK: - Reusable small components
 
-/// A status chip used on cards and headers (e.g. "Expiring soon", "Count").
+/// Compact status pill used on headers, cards, and settings rows.
 struct VaultChip: View {
     let text: String
     var icon: String? = nil
@@ -256,79 +369,125 @@ struct VaultChip: View {
         HStack(spacing: 5) {
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 10, weight: .bold))
             }
             Text(text)
                 .font(Theme.captionSmall)
+                .monospacedDigit()
         }
         .foregroundStyle(tint)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
         .background(tint.opacity(0.14), in: Capsule())
+        .overlay(Capsule().stroke(tint.opacity(0.24), lineWidth: 0.75))
     }
 }
 
-/// Section heading used above grouped content on themed (non-`List`) screens.
+/// Clean section heading with optional icon badge and trailing count/badge.
 struct VaultSectionHeader: View {
     let title: String
     var subtitle: String? = nil
     var symbol: String? = nil
     var tint: Color = Theme.accent
+    var trailingText: String? = nil
 
     var body: some View {
-        HStack(spacing: Theme.space3) {
+        HStack(spacing: 10) {
             if let symbol {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(tint.opacity(0.14))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .stroke(tint.opacity(0.22), lineWidth: 0.75)
+                        )
                     Image(systemName: symbol)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(tint)
                 }
-                .frame(width: 32, height: 32)
+                .frame(width: 28, height: 28)
             }
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(Theme.headline)
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 if let subtitle {
                     Text(subtitle)
-                        .font(Theme.caption)
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
 
             Spacer(minLength: 0)
+
+            if let trailingText {
+                Text(trailingText)
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Theme.surfaceRaised.opacity(0.7), in: Capsule())
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// A transient confirmation banner (copy, save, restore). Anchored by the
-/// caller; this view only owns its own look.
+/// Recessed input container used on custom-styled editor & passphrase forms.
+struct VaultInputField<Content: View>: View {
+    var isFocused: Bool = false
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                    .fill(Theme.surfaceSunken)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                    .stroke(isFocused ? Theme.accent.opacity(0.65) : Theme.stroke, lineWidth: 1)
+            )
+    }
+}
+
+/// Floating confirmation toast with optional subtitle (e.g. clipboard auto-clear hint).
 struct VaultToast: View {
     let message: String
+    var subtitle: String? = nil
     var symbol: String = "checkmark.circle.fill"
     var tint: Color = Theme.success
 
     var body: some View {
-        HStack(spacing: Theme.space2) {
+        HStack(spacing: 10) {
             Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(tint)
-            Text(message)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(message)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
         .background(
             Capsule()
-                .fill(Theme.surfaceRaised)
-                .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+                .fill(Theme.surfaceRaised.opacity(0.96))
+                .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
         )
-        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+        .overlay(Capsule().stroke(Theme.specularStroke, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 }

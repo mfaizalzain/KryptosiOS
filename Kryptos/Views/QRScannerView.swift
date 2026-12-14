@@ -1,12 +1,15 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import SwiftUI
 
-/// Camera QR scanner. Owns the permission flow so a denied camera shows an
-/// explanation and a route into Settings instead of a black rectangle.
+/// Camera QR scanner with sleek viewfinder reticle, torch toggle, and clear
+/// permission fallback.
 struct QRScannerView: View {
     let onResult: (String) -> Void
 
+    @Environment(\.ambientMotionEnabled) private var ambientMotionEnabled
     @State private var permission: CameraPermission = .undetermined
+    @State private var torchOn = false
+    @State private var scanLineOffset: CGFloat = -96
 
     var body: some View {
         ZStack {
@@ -17,9 +20,10 @@ struct QRScannerView: View {
                 ProgressView()
                     .tint(Theme.accent)
             case .granted:
-                QRScannerRepresentable(onResult: onResult)
+                QRScannerRepresentable(torchOn: $torchOn, onResult: onResult)
                     .ignoresSafeArea()
-                    .overlay(alignment: .bottom) { scanHint }
+                    .overlay { scannerReticleOverlay }
+                    .overlay(alignment: .bottom) { scanControls }
             case .denied:
                 permissionDenied
             case .unavailable:
@@ -29,27 +33,103 @@ struct QRScannerView: View {
         .task { permission = await CameraPermission.current() }
     }
 
-    private var scanHint: some View {
-        Text("Point the camera at a QR code")
-            .font(Theme.caption)
-            .foregroundStyle(.white)
-            .padding(.horizontal, Theme.space4)
-            .padding(.vertical, Theme.space3)
-            .background(.black.opacity(0.6), in: Capsule())
-            .padding(.bottom, Theme.space8)
+    private var scannerReticleOverlay: some View {
+        GeometryReader { proxy in
+            let boxSize: CGFloat = min(proxy.size.width * 0.68, 256)
+            ZStack {
+                // Soft dark mask with rounded-square cutout
+                Color.black.opacity(0.55)
+                    .mask(
+                        Rectangle()
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                    .frame(width: boxSize, height: boxSize)
+                                    .blendMode(.destinationOut)
+                            )
+                            .compositingGroup()
+                    )
+                    .ignoresSafeArea()
+
+                // Glowing corner brackets + animated laser line
+                ZStack {
+                    ViewfinderCorners(size: boxSize, cornerLength: 28, lineWidth: 3.5, radius: 22)
+                        .stroke(Theme.accent, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                        .shadow(color: Theme.accent.opacity(0.75), radius: 10)
+
+                    if ambientMotionEnabled {
+                        Rectangle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [.clear, Theme.accent.opacity(0.9), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: boxSize - 28, height: 2)
+                            .shadow(color: Theme.accent.opacity(0.8), radius: 6)
+                            .offset(y: scanLineOffset)
+                            .onAppear {
+                                scanLineOffset = -(boxSize / 2 - 22)
+                                withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                                    scanLineOffset = (boxSize / 2 - 22)
+                                }
+                            }
+                    }
+                }
+                .frame(width: boxSize, height: boxSize)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var scanControls: some View {
+        VStack(spacing: Theme.space4) {
+            Button {
+                Haptics.light()
+                torchOn.toggle()
+            } label: {
+                Image(systemName: torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(torchOn ? Color.black : .white)
+                    .frame(width: 48, height: 48)
+                    .background(torchOn ? Color.white : Color.black.opacity(0.55), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.2), lineWidth: 1))
+            }
+            .buttonStyle(PressableButtonStyle(amount: 0.92))
+            .accessibilityLabel(torchOn ? "Turn off flashlight" : "Turn on flashlight")
+
+            HStack(spacing: 8) {
+                Image(systemName: "qrcode.viewfinder")
+                    .foregroundStyle(Theme.accent)
+                Text("Align QR code inside the frame")
+                    .font(Theme.caption)
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.black.opacity(0.68), in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 1))
+        }
+        .padding(.bottom, Theme.space8)
     }
 
     private var permissionDenied: some View {
         VStack(spacing: Theme.space5) {
-            Image(systemName: "camera.metering.unknown")
-                .font(.system(size: 48))
-                .foregroundStyle(Theme.textTertiary)
+            ZStack {
+                Circle()
+                    .fill(Theme.surfaceRaised)
+                    .frame(width: 84, height: 84)
+                Image(systemName: "camera.metering.unknown")
+                    .font(.system(size: 36))
+                    .foregroundStyle(Theme.textSecondary)
+            }
 
             VStack(spacing: Theme.space2) {
                 Text("Camera access is off")
                     .font(Theme.titleMedium)
                     .foregroundStyle(Theme.textPrimary)
-                Text("Kryptos needs the camera to scan QR codes. You can turn it back on in Settings — nothing is recorded or uploaded.")
+                Text("Kryptos needs the camera to scan QR codes. Nothing is recorded or uploaded.")
                     .font(Theme.body)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -74,8 +154,47 @@ struct QRScannerView: View {
     }
 }
 
-/// Resolved camera authorization, including the "no camera at all" case that
-/// `AVAuthorizationStatus` on its own does not distinguish.
+private nonisolated struct ViewfinderCorners: Shape {
+    let size: CGFloat
+    let cornerLength: CGFloat
+    let lineWidth: CGFloat
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let w = rect.width
+        let h = rect.height
+        let r = radius
+        let l = cornerLength
+
+        // Top-left
+        path.move(to: CGPoint(x: 0, y: l))
+        path.addLine(to: CGPoint(x: 0, y: r))
+        path.addQuadCurve(to: CGPoint(x: r, y: 0), control: CGPoint(x: 0, y: 0))
+        path.addLine(to: CGPoint(x: l, y: 0))
+
+        // Top-right
+        path.move(to: CGPoint(x: w - l, y: 0))
+        path.addLine(to: CGPoint(x: w - r, y: 0))
+        path.addQuadCurve(to: CGPoint(x: w, y: r), control: CGPoint(x: w, y: 0))
+        path.addLine(to: CGPoint(x: w, y: l))
+
+        // Bottom-right
+        path.move(to: CGPoint(x: w, y: h - l))
+        path.addLine(to: CGPoint(x: w, y: h - r))
+        path.addQuadCurve(to: CGPoint(x: w - r, y: h), control: CGPoint(x: w, y: h))
+        path.addLine(to: CGPoint(x: w - l, y: h))
+
+        // Bottom-left
+        path.move(to: CGPoint(x: l, y: h))
+        path.addLine(to: CGPoint(x: r, y: h))
+        path.addQuadCurve(to: CGPoint(x: 0, y: h - r), control: CGPoint(x: 0, y: h))
+        path.addLine(to: CGPoint(x: 0, y: h - l))
+
+        return path
+    }
+}
+
 enum CameraPermission {
     case undetermined
     case granted
@@ -99,6 +218,7 @@ enum CameraPermission {
 }
 
 private struct QRScannerRepresentable: UIViewControllerRepresentable {
+    @Binding var torchOn: Bool
     let onResult: (String) -> Void
 
     func makeUIViewController(context: Context) -> QRScannerController {
@@ -107,7 +227,9 @@ private struct QRScannerRepresentable: UIViewControllerRepresentable {
         return controller
     }
 
-    func updateUIViewController(_ uiViewController: QRScannerController, context: Context) {}
+    func updateUIViewController(_ uiViewController: QRScannerController, context: Context) {
+        uiViewController.setTorch(torchOn)
+    }
 }
 
 final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
@@ -116,7 +238,6 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
     private let session = AVCaptureSession()
     private let captureQueue = DispatchQueue(label: "com.fmz.kryptos.qr-capture", qos: .userInitiated)
     private var previewLayer: AVCaptureVideoPreviewLayer?
-    /// Guards against the delegate firing repeatedly before the session stops.
     private var hasDelivered = false
 
     override func viewDidLoad() {
@@ -152,16 +273,22 @@ final class QRScannerController: UIViewController, AVCaptureMetadataOutputObject
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        // Free the camera as soon as the scanner leaves the screen; a running
-        // session keeps the hardware (and the indicator light) alive.
+        setTorch(false)
         captureQueue.async { [session] in
             if session.isRunning { session.stopRunning() }
         }
     }
 
+    func setTorch(_ enabled: Bool) {
+        captureQueue.async {
+            guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
+            try? device.lockForConfiguration()
+            device.torchMode = enabled ? .on : .off
+            device.unlockForConfiguration()
+        }
+    }
+
     private func startSession() {
-        // startRunning() blocks; run it on a dedicated capture queue so the
-        // main thread stays responsive (standard AVFoundation pattern).
         captureQueue.async { [session] in
             if !session.isRunning { session.startRunning() }
         }

@@ -5,30 +5,36 @@ struct QRTypePicker: View {
     let onSelect: (QRPayloadType) -> Void
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
             ForEach(QRPayloadType.allCases) { type in
+                let isSelected = selected == type
                 Button {
                     onSelect(type)
                 } label: {
-                    Label(type.label, systemImage: type.symbol)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(selected == type ? Theme.accent.opacity(0.18) : Theme.surfaceRaised)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(selected == type ? Theme.accent.opacity(0.5) : Theme.stroke, lineWidth: 1)
-                        )
+                    HStack(spacing: 6) {
+                        Image(systemName: type.symbol)
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(type.label)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                            .fill(isSelected ? Theme.accent.opacity(0.2) : Theme.surfaceSunken)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                            .stroke(isSelected ? Theme.accent.opacity(0.65) : Theme.stroke, lineWidth: 1)
+                    )
                 }
                 .buttonStyle(PressableButtonStyle(amount: 0.95))
-                .foregroundStyle(selected == type ? Theme.accent : Theme.textSecondary)
-                .accessibilityAddTraits(selected == type ? [.isSelected] : [])
+                .foregroundStyle(isSelected ? Theme.accent : Theme.textSecondary)
+                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 }

@@ -5,69 +5,198 @@ struct FieldEditorRow: View {
     let template: VaultTemplate
     @Binding var field: VaultField
     let isDefault: Bool
-    /// Lets the editor focus the name of a field it just added.
     var nameFieldFocus: FocusState<UUID?>.Binding?
+    var onDelete: (() -> Void)? = nil
+
+    @FocusState private var valueFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.space2) {
-            if isDefault {
-                Text(field.name.uppercased())
-                    .font(Theme.captionSmall)
-                    .foregroundStyle(Theme.accent)
-            } else {
-                nameField
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if isDefault {
+                    Text(field.name.uppercased())
+                        .font(Theme.captionSmall)
+                        .tracking(0.5)
+                        .foregroundStyle(template.accentColor)
+                } else {
+                    nameField
+                }
+
+                Spacer(minLength: 4)
+
+                if let generator {
+                    Button {
+                        Haptics.light()
+                        field.value = generator()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "wand.and.stars")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("Generate")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Theme.accent.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().stroke(Theme.accent.opacity(0.25), lineWidth: 0.75))
+                    }
+                    .buttonStyle(PressableButtonStyle(amount: 0.94))
+                    .accessibilityLabel("Generate secure value for \(field.name)")
+                }
+
+                if !isDefault, let onDelete {
+                    Button(action: onDelete) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(field.name)")
+                }
             }
 
             switch inputKind {
             case .multiline:
                 TextEditor(text: $field.value)
-                    .frame(minHeight: 120)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(minHeight: 132)
+                    .padding(10)
                     .scrollContentBackground(.hidden)
-                    .background(Theme.surfaceSunken, in: RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+                    .background(
+                        RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                            .fill(Theme.surfaceSunken)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                            .stroke(Theme.stroke, lineWidth: 1)
+                    )
+
             case .date:
-                DatePicker(
-                    "Value",
-                    selection: dateBinding,
-                    displayedComponents: .date
-                )
-                .labelsHidden()
+                dateEditorControl
+
             case .paymentExpiry, .integer, .text:
-                HStack(alignment: .center, spacing: 10) {
-                    TextField("Value", text: Binding(
+                VaultInputField(isFocused: valueFocused) {
+                    TextField(placeholderText, text: Binding(
                         get: { displayedValue },
                         set: { field.value = FieldInputRules.sanitize($0, for: template, fieldName: field.name) }
                     ), axis: .vertical)
+                    .font(usesMonospaceInput ? Theme.mono : Theme.body)
+                    .foregroundStyle(Theme.textPrimary)
+                    .focused($valueFocused)
                     .keyboardType(keyboardType)
-                    .frame(maxWidth: .infinity)
-
-                    if let generator {
-                        Button {
-                            field.value = generator()
-                        } label: {
-                            Image(systemName: "dice.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.accent)
-                                .frame(width: 36, height: 36)
-                                .background(Theme.accent.opacity(0.14), in: Circle())
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Generate secure value")
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
     }
 
     @ViewBuilder
+    private var dateEditorControl: some View {
+        if FieldInputRules.date(from: field.value) != nil {
+            HStack(spacing: 10) {
+                DatePicker(
+                    field.name,
+                    selection: dateBinding,
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .tint(Theme.accent)
+
+                Spacer(minLength: 0)
+
+                Button {
+                    Haptics.light()
+                    withAnimation(Theme.snappy) {
+                        field.value = ""
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear \(field.name)")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                    .fill(Theme.surfaceSunken)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                    .stroke(Theme.stroke, lineWidth: 1)
+            )
+        } else {
+            Button {
+                Haptics.light()
+                withAnimation(Theme.snappy) {
+                    field.value = FieldInputRules.dateString(from: defaultInitialDate)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "calendar.badge.plus")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                    Text("Set \(field.name.lowercased())")
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                        .fill(Theme.surfaceSunken)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous)
+                        .stroke(Theme.stroke, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var defaultInitialDate: Date {
+        if field.name.lowercased().contains("expiry") {
+            return Calendar.current.date(byAdding: .year, value: 3, to: .now) ?? .now
+        }
+        return .now
+    }
+
+    @ViewBuilder
     private var nameField: some View {
         let textField = TextField("Field name", text: $field.name)
-            .font(.caption.weight(.semibold))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Theme.textSecondary)
             .textInputAutocapitalization(.words)
         if let nameFieldFocus {
             textField.focused(nameFieldFocus, equals: field.id)
         } else {
             textField
+        }
+    }
+
+    private var placeholderText: String {
+        switch inputKind {
+        case .paymentExpiry:
+            return "MM/YY"
+        case .integer:
+            return "Digits only"
+        default:
+            return "Enter \(field.name.lowercased())"
+        }
+    }
+
+    private var usesMonospaceInput: Bool {
+        switch inputKind {
+        case .paymentExpiry, .integer:
+            return true
+        default:
+            return field.name.looksSecretFieldName || field.name.lowercased().contains("iban") || field.name.lowercased().contains("swift")
         }
     }
 

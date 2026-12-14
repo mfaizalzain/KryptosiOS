@@ -9,25 +9,35 @@ struct VaultListView: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var auth: GoogleAuthService
     @EnvironmentObject private var billing: BillingService
+    @EnvironmentObject private var gate: BiometricGate
     @Query(sort: \VaultEntryRecord.updatedAt, order: .reverse) private var allRecords: [VaultEntryRecord]
 
     @State private var searchText = ""
+    @FocusState private var searchFocused: Bool
     @State private var selectedTemplate: VaultTemplate?
+    @State private var editorDraftTemplate: VaultTemplate?
     @State private var showingEditor = false
     @State private var showingSettings = false
     @State private var showingQRScanner = false
     @State private var importedQRPayload: String?
+    @State private var quickSharePayload: QRPayload?
     @State private var pendingDelete: VaultEntryRecord?
+    @State private var copiedRecordID: UUID?
+    @State private var toastMessage: String?
+    @State private var toastSubtitle: String?
+    @State private var toastTask: Task<Void, Never>?
     @State private var fieldCache = DecryptedFieldCache()
 
     private var ownerId: String { auth.account?.id ?? "local" }
     private var records: [VaultEntryRecord] { allRecords.filter { $0.ownerId == ownerId } }
     private var reachedLimit: Bool { !billing.isPremium && records.count >= BillingService.freeEntryLimit }
 
-    /// True when the user has narrowed the vault with either the search field
-    /// or a category chip.
     private var isFiltering: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedTemplate != nil
+    }
+
+    private var totalFilteredCount: Int {
+        filteredGroups.reduce(0) { $0 + $1.records.count }
     }
 
     var body: some View {
@@ -38,32 +48,41 @@ struct VaultListView: View {
         .onChange(of: records.map(\.updatedAt)) { _, _ in
             Task { await ExpiryReminderService.shared.sync(records: records) }
         }
+        .onDisappear { toastTask?.cancel() }
     }
 
     @ViewBuilder
     private var content: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.space6) {
-                header
+        ZStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.space6) {
+                    header
 
-                if records.isEmpty {
-                    emptyState
-                } else if filteredGroups.isEmpty {
-                    noResultsState
-                } else {
-                    featuredSection
-                    categorySections
+                    if records.isEmpty {
+                        emptyState
+                    } else if filteredGroups.isEmpty {
+                        noResultsState
+                    } else {
+                        featuredSection
+                        categorySections
+                    }
                 }
+                .padding(.horizontal, Theme.space4)
+                .padding(.top, Theme.space2)
+                .padding(.bottom, records.isEmpty ? Theme.space6 : 112)
             }
-            .padding(.horizontal, Theme.space4)
-            .padding(.top, Theme.space3)
-            .padding(.bottom, records.isEmpty ? Theme.space6 : 120)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .vaultBackground()
+
+            toastOverlay
         }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .vaultBackground()
         .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .bottom) { floatingActionBar }
+        .safeAreaInset(edge: .bottom) {
+            if !records.isEmpty {
+                floatingActionDock
+            }
+        }
         .navigationDestination(for: UUID.self) { id in
             if let record = allRecords.first(where: { $0.id == id }) {
                 EntryDetailView(record: record)
@@ -72,11 +91,18 @@ struct VaultListView: View {
                     .vaultBackground()
             }
         }
-        .sheet(isPresented: $showingEditor) {
-            EntryEditorView(record: nil, ownerId: ownerId)
+        .sheet(isPresented: $showingEditor, onDismiss: { editorDraftTemplate = nil }) {
+            EntryEditorView(
+                record: nil,
+                ownerId: ownerId,
+                initialTemplate: editorDraftTemplate ?? selectedTemplate ?? .idCard
+            )
         }
         .sheet(isPresented: $showingSettings) {
             AccountSettingsView()
+        }
+        .sheet(item: $quickSharePayload) { payload in
+            QRShareView(payload: payload)
         }
         .sheet(isPresented: $showingQRScanner) {
             NavigationStack {
@@ -115,101 +141,175 @@ struct VaultListView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.space4) {
-            HStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
                 Image("BrandMark")
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: 40, height: 40)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .frame(width: 36, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(Theme.stroke, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Theme.specularStroke, lineWidth: 1)
                     )
+                    .shadow(color: Theme.accent.opacity(0.25), radius: 10, y: 4)
                     .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Kryptos")
-                        .font(Theme.titleMedium)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("My Vault")
+                        .font(.system(size: 26, weight: .bold))
+                        .tracking(-0.4)
                         .foregroundStyle(Theme.textPrimary)
-                    Text("\(records.count) \(records.count == 1 ? "item" : "items") · encrypted")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.textTertiary)
+
+                    headerSubtitle
                 }
-                .accessibilityElement(children: .combine)
 
-                Spacer()
+                Spacer(minLength: 8)
 
+                // Quick manual lock button
                 Button {
+                    Haptics.medium()
+                    gate.lock()
+                } label: {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 38, height: 38)
+                        .background(Theme.surface, in: Circle())
+                        .overlay(Circle().stroke(Theme.specularStroke, lineWidth: 1))
+                }
+                .buttonStyle(PressableButtonStyle(amount: 0.92))
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel("Lock vault")
+
+                // Account & Settings avatar button
+                Button {
+                    Haptics.light()
                     showingSettings = true
                 } label: {
-                    if let photoURL = auth.account?.photoURL {
-                        AsyncImage(url: photoURL) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            Image(systemName: "person.crop.circle.fill")
-                                .foregroundStyle(Theme.textSecondary)
+                    Group {
+                        if let photoURL = auth.account?.photoURL {
+                            AsyncImage(url: photoURL) { image in
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                avatarFallback
+                            }
+                        } else {
+                            avatarFallback
                         }
-                        .frame(width: 38, height: 38)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-                    } else {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.system(size: 34))
-                            .foregroundStyle(Theme.textSecondary)
                     }
+                    .frame(width: 38, height: 38)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(
+                                billing.isPremium ? Theme.proGold.opacity(0.75) : Theme.strokeStrong,
+                                lineWidth: billing.isPremium ? 1.5 : 1
+                            )
+                    )
                 }
                 .buttonStyle(PressableButtonStyle(amount: 0.92))
                 .frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Account settings")
             }
 
-            Text("My Vault")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-
-            searchField
-
             if !records.isEmpty {
+                searchField
                 filterChips
             }
         }
-        .padding(.top, Theme.space2)
+        .padding(.top, Theme.space1)
+    }
+
+    private var avatarFallback: some View {
+        ZStack {
+            Circle().fill(Theme.surfaceRaised)
+            Image(systemName: "person.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private var headerSubtitle: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.shield.fill")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Theme.success)
+
+            Text("\(records.count) \(records.count == 1 ? "item" : "items")")
+                .font(.system(size: 12, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.textSecondary)
+
+            if hasExpiringSoon {
+                Text("·")
+                    .foregroundStyle(Theme.textTertiary)
+                Text("\(expiringSoonRecords.count) expiring")
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.warning)
+            } else if !billing.isPremium && records.count >= BillingService.freeEntryLimit - 3 {
+                Text("·")
+                    .foregroundStyle(Theme.textTertiary)
+                Text("\(records.count)/\(BillingService.freeEntryLimit) free")
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(reachedLimit ? Theme.warning : Theme.textTertiary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var searchField: some View {
-        HStack(spacing: Theme.space3) {
+        HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(searchText.isEmpty ? Theme.textTertiary : Theme.accent)
-            TextField("Search your vault", text: $searchText)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(searchFocused || !searchText.isEmpty ? Theme.accent : Theme.textTertiary)
+
+            TextField("Search titles, numbers, notes…", text: $searchText)
                 .font(Theme.body)
                 .foregroundStyle(Theme.textPrimary)
+                .focused($searchFocused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+
+            if isFiltering {
+                Text("\(totalFilteredCount)")
+                    .font(Theme.captionSmall)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Theme.surfaceRaised, in: Capsule())
+            }
+
             if !searchText.isEmpty {
                 Button {
-                    searchText = ""
+                    withAnimation(Theme.snappy) { searchText = "" }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, Theme.space4)
+        .padding(.horizontal, 14)
         .frame(height: Theme.controlHeightCompact)
         .background(
             RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
-                .fill(Theme.surface)
+                .fill(Theme.surfaceSunken)
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
-                .stroke(searchText.isEmpty ? Theme.stroke : Theme.accent.opacity(0.5), lineWidth: 1)
+                .stroke(
+                    searchFocused || !searchText.isEmpty ? Theme.accent.opacity(0.6) : Theme.stroke,
+                    lineWidth: 1
+                )
         )
+        .animation(Theme.snappy, value: searchFocused)
     }
 
     // MARK: - Category filter chips
@@ -219,10 +319,12 @@ struct VaultListView: View {
             HStack(spacing: Theme.space2) {
                 FilterChip(
                     title: "All",
+                    symbol: "square.grid.2x2.fill",
                     count: records.count,
                     selected: selectedTemplate == nil,
                     tint: Theme.accent
                 ) {
+                    Haptics.selection()
                     withAnimation(Theme.snappy) { selectedTemplate = nil }
                 }
 
@@ -231,13 +333,13 @@ struct VaultListView: View {
                     if count > 0 {
                         FilterChip(
                             title: template.pluralTitle,
+                            symbol: template.symbol,
                             count: count,
                             selected: selectedTemplate == template,
                             tint: template.accentColor
                         ) {
+                            Haptics.selection()
                             withAnimation(Theme.snappy) {
-                                // Tapping the active chip clears it, so the
-                                // filter is never a one-way door.
                                 selectedTemplate = selectedTemplate == template ? nil : template
                             }
                         }
@@ -258,12 +360,15 @@ struct VaultListView: View {
             if !featured.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.space3) {
                     VaultSectionHeader(
-                        title: hasExpiringSoon ? "Needs attention" : "Recently added",
-                        subtitle: hasExpiringSoon ? "Expiring within 90 days" : nil,
-                        symbol: hasExpiringSoon ? "exclamationmark.circle" : "clock.arrow.circlepath",
+                        title: hasExpiringSoon ? "Needs Attention" : "Quick Access",
+                        subtitle: hasExpiringSoon ? "Expiring within 90 days" : "Recently updated",
+                        symbol: hasExpiringSoon ? "exclamationmark.triangle.fill" : "sparkles",
                         tint: hasExpiringSoon ? Theme.warning : Theme.accent
                     )
-                    FeaturedCarousel(records: featured)
+                    FeaturedCarousel(
+                        records: featured,
+                        fieldsProvider: { decryptedFields(for: $0) }
+                    )
                 }
             }
         }
@@ -273,8 +378,6 @@ struct VaultListView: View {
         !expiringSoonRecords.isEmpty
     }
 
-    /// Entries with an expiry date inside the next 90 days (already-expired
-    /// entries included, since those need attention most).
     private var expiringSoonRecords: [VaultEntryRecord] {
         let now = Date()
         guard let soon = Calendar.current.date(byAdding: .day, value: 90, to: now) else { return [] }
@@ -284,8 +387,6 @@ struct VaultListView: View {
         }
     }
 
-    /// Anything expiring soon, topped up with the most recently updated entries
-    /// so the carousel is never empty when the vault has content.
     private var featuredRecords: [VaultEntryRecord] {
         var seen = Set<UUID>()
         var featured: [VaultEntryRecord] = []
@@ -314,22 +415,39 @@ struct VaultListView: View {
                 VStack(alignment: .leading, spacing: Theme.space3) {
                     VaultSectionHeader(
                         title: group.template.pluralTitle,
-                        subtitle: "\(group.records.count) \(group.records.count == 1 ? "entry" : "entries")",
                         symbol: group.template.symbol,
-                        tint: group.template.accentColor
+                        tint: group.template.accentColor,
+                        trailingText: "\(group.records.count)"
                     )
-                    VStack(spacing: Theme.space3) {
+
+                    VStack(spacing: 10) {
                         ForEach(group.records) { record in
-                            NavigationLink(value: record.id) {
-                                EntryRowCard(record: record, fields: decryptedFields(for: record))
-                            }
-                            .buttonStyle(PressableButtonStyle(amount: 0.985))
-                            .contextMenu {
-                                Button {
+                            let fields = decryptedFields(for: record)
+                            let copyField = record.template.primaryCopyField(from: fields)
+
+                            EntryRowCard(
+                                record: record,
+                                fields: fields,
+                                isCopied: copiedRecordID == record.id,
+                                canQuickCopy: copyField != nil,
+                                onQuickCopy: {
                                     copyPrimaryValue(of: record)
-                                } label: {
-                                    Label("Copy main value", systemImage: "doc.on.doc")
                                 }
+                            )
+                            .contextMenu {
+                                if copyField != nil {
+                                    Button {
+                                        copyPrimaryValue(of: record)
+                                    } label: {
+                                        Label("Copy \(copyField?.name ?? "main value")", systemImage: "doc.on.doc")
+                                    }
+                                }
+                                Button {
+                                    shareQuickQR(for: record)
+                                } label: {
+                                    Label("Share via QR", systemImage: "qrcode")
+                                }
+                                Divider()
                                 Button(role: .destructive) {
                                     pendingDelete = record
                                 } label: {
@@ -345,62 +463,128 @@ struct VaultListView: View {
 
     // MARK: - Empty & no-result states
 
-    private var emptyState: some View {
-        VStack(spacing: Theme.space5) {
-            ZStack {
-                Circle()
-                    .fill(Theme.accent.opacity(0.12))
-                    .frame(width: 128, height: 128)
-                Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 52))
-                    .foregroundStyle(Theme.accentGradient)
-            }
-            .accessibilityHidden(true)
+    private let starterTemplates: [VaultTemplate] = [
+        .passport, .paymentCard, .idCard, .bankAccount, .apiKey, .qrCode
+    ]
 
-            VStack(spacing: Theme.space2) {
-                Text("Your vault is empty")
-                    .font(Theme.titleMedium)
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Add your first document, card, or secret.\nEverything stays encrypted on this device.")
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
+    private var emptyState: some View {
+        VStack(spacing: Theme.space6) {
+            VStack(spacing: Theme.space4) {
+                ZStack {
+                    Circle()
+                        .fill(Theme.accent.opacity(0.10))
+                        .frame(width: 96, height: 96)
+                    Circle()
+                        .stroke(Theme.accent.opacity(0.25), lineWidth: 1)
+                        .frame(width: 96, height: 96)
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 40, weight: .semibold))
+                        .foregroundStyle(Theme.accentGradient)
+                }
+                .accessibilityHidden(true)
+
+                VStack(spacing: 6) {
+                    Text("Your vault is ready")
+                        .font(Theme.titleMedium)
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Store passports, payment cards, IDs, and secrets.\nEncrypted locally with zero-knowledge keys.")
+                        .font(Theme.body)
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(.top, Theme.space5)
+
+            // Quick-start template grid
+            VStack(alignment: .leading, spacing: Theme.space3) {
+                Text("QUICK START")
+                    .font(Theme.captionSmall)
+                    .tracking(0.8)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.horizontal, 4)
+
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                    spacing: 10
+                ) {
+                    ForEach(starterTemplates) { template in
+                        Button {
+                            Haptics.light()
+                            startNewEntry(template: template)
+                        } label: {
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(template.accentColor.opacity(0.16))
+                                    Image(systemName: template.symbol)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(template.accentColor)
+                                }
+                                .frame(width: 36, height: 36)
+
+                                Text(template.title)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .lineLimit(1)
+
+                                Spacer(minLength: 0)
+
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 12)
+                            .background(
+                                RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                                    .fill(Theme.surfaceGradient)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                                    .stroke(Theme.specularStroke, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(PressableButtonStyle(amount: 0.96))
+                    }
+                }
             }
 
             VStack(spacing: Theme.space3) {
                 Button {
+                    Haptics.light()
                     startNewEntry()
                 } label: {
-                    Label("Add an entry", systemImage: "plus")
+                    Label("Add custom entry", systemImage: "plus")
                 }
                 .buttonStyle(PrimaryButtonStyle())
 
                 Button {
+                    Haptics.light()
                     showingQRScanner = true
                 } label: {
-                    Label("Scan a QR code", systemImage: "qrcode.viewfinder")
+                    Label("Scan QR to import", systemImage: "qrcode.viewfinder")
                 }
                 .buttonStyle(SecondaryButtonStyle())
             }
-            .padding(.horizontal, Theme.space6)
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Theme.space6)
-        .padding(.top, 80)
     }
 
-    /// Shown in place of the sections when a filter matches nothing. The header
-    /// stays on screen above it, so search and chips remain reachable.
     private var noResultsState: some View {
         VaultCard(padding: Theme.space6) {
             VStack(spacing: Theme.space4) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .accessibilityHidden(true)
+                ZStack {
+                    Circle()
+                        .fill(Theme.surfaceRaised)
+                        .frame(width: 58, height: 58)
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .accessibilityHidden(true)
 
-                VStack(spacing: Theme.space2) {
-                    Text("No matches")
+                VStack(spacing: 6) {
+                    Text("No matching entries")
                         .font(Theme.headline)
                         .foregroundStyle(Theme.textPrimary)
                     Text(noResultsDescription)
@@ -410,6 +594,7 @@ struct VaultListView: View {
                 }
 
                 Button {
+                    Haptics.light()
                     withAnimation(Theme.snappy) {
                         searchText = ""
                         selectedTemplate = nil
@@ -417,7 +602,7 @@ struct VaultListView: View {
                 } label: {
                     Label("Clear filters", systemImage: "arrow.counterclockwise")
                 }
-                .buttonStyle(SecondaryButtonStyle())
+                .buttonStyle(SecondaryButtonStyle(height: Theme.controlHeightCompact))
             }
             .frame(maxWidth: .infinity)
         }
@@ -434,62 +619,90 @@ struct VaultListView: View {
         return "Nothing in your vault matches “\(query)”."
     }
 
-    // MARK: - Floating action bar
+    // MARK: - Floating glassmorphic action dock
 
-    private var floatingActionBar: some View {
-        HStack(spacing: Theme.space3) {
-            Spacer()
-
-            // The scanner used to be reachable only from the empty state; once
-            // the vault had a single entry it disappeared entirely.
+    private var floatingActionDock: some View {
+        HStack(spacing: 10) {
             Button {
+                Haptics.light()
                 showingQRScanner = true
             } label: {
-                Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 56, height: 56)
-                    .background(Circle().fill(Theme.surface))
-                    .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
-                    .shadow(color: .black.opacity(0.3), radius: 12, y: 5)
+                HStack(spacing: 7) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 17, weight: .semibold))
+                    Text("Scan")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 16)
+                .frame(height: 46)
+                .background(Theme.surfaceRaised.opacity(0.92), in: Capsule())
+                .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
             }
-            .buttonStyle(PressableButtonStyle(amount: 0.94))
+            .buttonStyle(PressableButtonStyle(amount: 0.95))
             .accessibilityLabel("Scan a QR code")
 
             Button {
+                Haptics.light()
                 startNewEntry()
             } label: {
-                Label(reachedLimit ? "Unlock Pro" : "Add Entry", systemImage: reachedLimit ? "crown.fill" : "plus")
-                    .font(Theme.headline)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, Theme.space5)
-                    .frame(height: 56)
-                    .background(Capsule().fill(Theme.accentGradient))
-                    .shadow(color: Theme.accent.opacity(0.4), radius: 16, y: 7)
+                Label(
+                    reachedLimit ? "Unlock Pro" : "New Entry",
+                    systemImage: reachedLimit ? "crown.fill" : "plus"
+                )
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(reachedLimit ? Color(red: 0.12, green: 0.08, blue: 0.02) : .white)
+                .padding(.horizontal, 20)
+                .frame(height: 46)
+                .background(
+                    Capsule().fill(
+                        reachedLimit
+                            ? AnyShapeStyle(LinearGradient(colors: [Theme.proGold, Theme.proAmber], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            : AnyShapeStyle(Theme.accentGradient)
+                    )
+                )
+                .shadow(
+                    color: (reachedLimit ? Theme.proAmber : Theme.accentDeep).opacity(0.4),
+                    radius: 12,
+                    y: 4
+                )
             }
             .buttonStyle(PressableButtonStyle(amount: 0.96))
             .accessibilityHint(reachedLimit ? "Free vaults are limited to \(BillingService.freeEntryLimit) entries" : "")
         }
-        .padding(.trailing, Theme.space5)
-        .padding(.bottom, Theme.space3)
-        .padding(.top, Theme.space6)
+        .padding(7)
         .background(
-            LinearGradient(
-                colors: [Theme.background.opacity(0), Theme.background.opacity(0.85), Theme.background],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+            Capsule()
+                .fill(Theme.surface.opacity(0.92))
+                .shadow(color: .black.opacity(0.5), radius: 22, y: 10)
         )
+        .overlay(Capsule().stroke(Theme.specularStroke, lineWidth: 1))
+        .padding(.bottom, Theme.space2)
+    }
+
+    // MARK: - Toast overlay
+
+    @ViewBuilder
+    private var toastOverlay: some View {
+        VStack {
+            Spacer()
+            if let toastMessage {
+                VaultToast(message: toastMessage, subtitle: toastSubtitle)
+                    .padding(.bottom, records.isEmpty ? Theme.space6 : 86)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.springSoft, value: toastMessage)
+        .allowsHitTesting(false)
     }
 
     // MARK: - Actions
 
-    private func startNewEntry() {
+    private func startNewEntry(template: VaultTemplate? = nil) {
         if reachedLimit {
             showingSettings = true
         } else {
+            editorDraftTemplate = template
             showingEditor = true
         }
     }
@@ -500,16 +713,53 @@ struct VaultListView: View {
         modelContext.delete(record)
         try? modelContext.save()
         ExpiryReminderService.shared.cancelReminders(for: id)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptics.success()
+        triggerToast(message: "Entry deleted", subtitle: nil)
     }
 
-    /// Copies the most useful field of an entry — the one its hero card leads
-    /// with — without making the user open it first.
     private func copyPrimaryValue(of record: VaultEntryRecord) {
         let fields = decryptedFields(for: record)
-        guard let field = fields.first(where: { !$0.value.isEmpty }) else { return }
+        guard let field = record.template.primaryCopyField(from: fields) else { return }
         SecureClipboard.copy(value: field.value)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
+
+        withAnimation(Theme.snappy) {
+            copiedRecordID = record.id
+        }
+        triggerToast(message: "Copied \(field.name)", subtitle: "Clears clipboard in 30s")
+
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if copiedRecordID == record.id {
+                withAnimation(Theme.snappy) { copiedRecordID = nil }
+            }
+        }
+    }
+
+    private func shareQuickQR(for record: VaultEntryRecord) {
+        let fields = decryptedFields(for: record)
+        let value = QRPayloadBuilder.shareEnvelope(
+            template: record.template,
+            title: record.title,
+            fields: fields
+        )
+        quickSharePayload = QRPayload(value: value, title: record.title)
+    }
+
+    private func triggerToast(message: String, subtitle: String?) {
+        toastTask?.cancel()
+        withAnimation(Theme.springSoft) {
+            toastMessage = message
+            toastSubtitle = subtitle
+        }
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(Theme.springSoft) {
+                toastMessage = nil
+                toastSubtitle = nil
+            }
+        }
     }
 
     // MARK: - Derived data
@@ -549,6 +799,7 @@ struct VaultListView: View {
 
 private struct FilterChip: View {
     let title: String
+    let symbol: String
     let count: Int
     let selected: Bool
     let tint: Color
@@ -557,22 +808,32 @@ private struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(selected ? .white : tint)
+
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.system(size: 13, weight: .semibold))
+
                 Text("\(count)")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 11, weight: .bold))
+                    .monospacedDigit()
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(selected ? Color.white.opacity(0.22) : tint.opacity(0.16), in: Capsule())
+                    .background(selected ? Color.white.opacity(0.22) : Theme.surfaceRaised, in: Capsule())
             }
             .foregroundStyle(selected ? .white : Theme.textSecondary)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .frame(height: 36)
             .background(
-                Capsule().fill(selected ? AnyShapeStyle(tint) : AnyShapeStyle(Theme.surface))
+                Capsule().fill(
+                    selected
+                        ? AnyShapeStyle(tint.opacity(0.9))
+                        : AnyShapeStyle(Theme.surface)
+                )
             )
             .overlay(
-                Capsule().stroke(selected ? .clear : Theme.stroke, lineWidth: 1)
+                Capsule().stroke(selected ? tint.opacity(0.5) : Theme.stroke, lineWidth: 1)
             )
         }
         .buttonStyle(PressableButtonStyle(amount: 0.94))
@@ -585,17 +846,21 @@ private struct FilterChip: View {
 
 private struct FeaturedCarousel: View {
     let records: [VaultEntryRecord]
+    let fieldsProvider: (VaultEntryRecord) -> [VaultField]
     @State private var visibleRecordID: UUID?
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             GeometryReader { proxy in
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 14) {
                         ForEach(records) { record in
                             NavigationLink(value: record.id) {
-                                HeroCardTile(record: record)
-                                    .frame(width: cardWidth(in: proxy.size.width))
+                                HeroCardTile(
+                                    record: record,
+                                    fields: fieldsProvider(record)
+                                )
+                                .frame(width: cardWidth(in: proxy.size.width))
                             }
                             .buttonStyle(PressableButtonStyle(amount: 0.98))
                         }
@@ -619,11 +884,11 @@ private struct FeaturedCarousel: View {
                 CarouselIndicator(count: records.count, currentIndex: currentIndex)
             }
         }
-        .frame(height: records.count > 1 ? 158 : 142)
+        .frame(height: records.count > 1 ? 186 : 168)
     }
 
     private func cardWidth(in availableWidth: CGFloat) -> CGFloat {
-        max(280, availableWidth * 0.82)
+        records.count == 1 ? availableWidth : max(284, availableWidth * 0.85)
     }
 
     private var currentIndex: Int {
@@ -643,9 +908,9 @@ private struct CarouselIndicator: View {
         HStack(spacing: 5) {
             ForEach(0..<count, id: \.self) { index in
                 Capsule()
-                    .fill(index == currentIndex ? Theme.accent : Theme.textTertiary.opacity(0.3))
-                    .frame(width: index == currentIndex ? 18 : 5, height: 5)
-                    .animation(.snappy(duration: 0.18), value: currentIndex)
+                    .fill(index == currentIndex ? Theme.accent : Theme.textTertiary.opacity(0.32))
+                    .frame(width: index == currentIndex ? 20 : 6, height: 5)
+                    .animation(.snappy(duration: 0.2), value: currentIndex)
             }
         }
         .frame(maxWidth: .infinity)
@@ -656,12 +921,18 @@ private struct CarouselIndicator: View {
 
 private struct HeroCardTile: View {
     let record: VaultEntryRecord
+    let fields: [VaultField]
 
     var body: some View {
-        let fields = (try? VaultCrypto.shared.decodeFields(record.encryptedFields)) ?? []
         let attachment = record.encryptedAttachment.flatMap { try? VaultCrypto.shared.open($0) }
-        VaultHeroCard(template: record.template, title: record.title, fields: fields, attachment: attachment, compact: true)
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        VaultHeroCard(
+            template: record.template,
+            title: record.title,
+            fields: fields,
+            attachment: attachment,
+            compact: true
+        )
+        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
     }
 }
 
@@ -670,66 +941,101 @@ private struct HeroCardTile: View {
 private struct EntryRowCard: View {
     let record: VaultEntryRecord
     let fields: [VaultField]
+    let isCopied: Bool
+    let canQuickCopy: Bool
+    let onQuickCopy: () -> Void
 
-    /// Resolved once so the label and its tint can't disagree, and the date
-    /// parser runs a single time per row.
     private var expiry: Date? {
         guard record.template.supportsExpiryBadge else { return nil }
         return ExpiryReminderService.shared.expiryDate(forFields: fields, template: record.template)
     }
 
+    private var previewSubtitle: String {
+        record.template.rowPreview(from: fields)
+    }
+
     var body: some View {
-        HStack(spacing: Theme.space3) {
-            ZStack {
-                RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
-                    .fill(record.template.accentColor.opacity(0.12))
-                Image(systemName: record.template.symbol)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(record.template.accentColor)
-            }
-            .frame(width: 46, height: 46)
-            .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(record.title.ifBlank(record.template.title))
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-
-                HStack(spacing: 6) {
-                    Text(record.template.title)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                    if let expiry, let status = ExpiryStatus(date: expiry) {
-                        Circle()
-                            .fill(status.tint)
-                            .frame(width: 4, height: 4)
-                        Text(status.label)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(status.tint)
+        HStack(spacing: 0) {
+            NavigationLink(value: record.id) {
+                HStack(spacing: 13) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(record.template.accentColor.opacity(0.14))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .stroke(record.template.accentColor.opacity(0.22), lineWidth: 0.75)
+                            )
+                        Image(systemName: record.template.symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(record.template.accentColor)
                     }
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(record.title.ifBlank(record.template.title))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+
+                        HStack(spacing: 6) {
+                            Text(previewSubtitle)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1)
+
+                            if let expiry, let status = ExpiryStatus(date: expiry) {
+                                Circle()
+                                    .fill(status.tint)
+                                    .frame(width: 4, height: 4)
+                                Text(status.label)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(status.tint)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 8)
                 }
-                .lineLimit(1)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.textTertiary.opacity(0.6))
-                .accessibilityHidden(true)
+            if canQuickCopy {
+                Button(action: onQuickCopy) {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isCopied ? Theme.success : Theme.textSecondary)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            (isCopied ? Theme.success.opacity(0.16) : Theme.surfaceRaised.opacity(0.8)),
+                            in: Circle()
+                        )
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(PressableButtonStyle(amount: 0.88))
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel("Copy primary value")
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.textTertiary.opacity(0.7))
+                    .padding(.trailing, 4)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(.horizontal, Theme.space4)
-        .padding(.vertical, Theme.space3)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
-                .fill(Theme.surface)
+                .fill(Theme.surfaceGradient)
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
-                .stroke(Theme.stroke, lineWidth: 1)
+                .stroke(Theme.specularStroke, lineWidth: 1)
         )
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -744,5 +1050,6 @@ private struct ImportedPayload: Identifiable {
     VaultListView()
         .environmentObject(GoogleAuthService())
         .environmentObject(BillingService())
+        .environmentObject(BiometricGate())
         .preferredColorScheme(.dark)
 }
