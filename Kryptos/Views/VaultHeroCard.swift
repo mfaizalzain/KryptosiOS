@@ -642,6 +642,7 @@ private struct ShineSweep: View {
     }
 }
 
+@MainActor
 final class ImageCache {
     static let shared = ImageCache()
     private let cache = NSCache<NSData, UIImage>()

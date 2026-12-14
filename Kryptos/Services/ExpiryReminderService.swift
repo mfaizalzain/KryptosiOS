@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import UserNotifications
 
+@MainActor
 final class ExpiryReminderService: ObservableObject {
     static let shared = ExpiryReminderService()
 

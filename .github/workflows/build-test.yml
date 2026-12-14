@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build-and-test:
     name: Build & Test (simulator)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
 
     steps:
@@ -22,10 +22,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Show Xcode version
-        # Do NOT xcode-select a specific version: the runner image's simulator
-        # runtimes only match its default Xcode. (Same lesson as ioniq's
-        # ios-build.yml — forcing another Xcode breaks simulator availability.)
-        run: xcodebuild -version
+        run: |
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          xcodebuild -version
+          xcodebuild -showsdks
 
       - name: Build app (simulator, no signing)
         run: |
@@ -48,11 +48,25 @@ jobs:
       - name: Run unit tests
         run: |
           set -o pipefail
+          SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          ios_runtimes = sorted([k for k in data if "SimRuntime.iOS" in k], reverse=True)
+          for runtime in ios_runtimes:
+              iphones = [d for d in data[runtime] if d.get("isAvailable") and "iPhone" in d.get("name", "")]
+              if iphones:
+                  pro = [d for d in iphones if "Pro" in d["name"]]
+                  print((pro[0] if pro else iphones[0])["udid"])
+                  sys.exit(0)
+          sys.exit(1)
+          ')
+          echo "Using simulator UDID: $SIM_ID"
           xcodebuild test \
             -project Kryptos.xcodeproj \
             -scheme Kryptos \
-            -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
-            -only-testing:KryptosTests > /tmp/test.log 2>&1 || {
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -only-testing:KryptosTests \
+            CODE_SIGNING_ALLOWED=NO > /tmp/test.log 2>&1 || {
               echo "===== TESTS FAILED ====="
               grep -nE "error:|failed|Test Case.*failed" /tmp/test.log | head -60
               echo "===== LAST 30 LINES ====="

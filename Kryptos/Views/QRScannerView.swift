@@ -232,7 +232,7 @@ private struct QRScannerRepresentable: UIViewControllerRepresentable {
     }
 }
 
-final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+final class QRScannerController: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate {
     var onResult: ((String) -> Void)?
 
     private let session = AVCaptureSession()

@@ -1,6 +1,7 @@
 import CoreImage.CIFilterBuiltins
 import UIKit
 
+@MainActor
 enum QRCode {
     private static let cache = NSCache<NSString, UIImage>()
 
